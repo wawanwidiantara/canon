@@ -49,6 +49,23 @@ test("buildDigest: tokens deduped by message id, tools, errors, corrections, rea
   assert.equal(d.started, "2026-11-06T10:00:00Z");
 });
 
+test("buildDigest: a compaction summary and pasted material are not corrections", () => {
+  const summary =
+    "This session is being continued from a previous conversation that ran out of context. " +
+    "The summary below covers the earlier portion. " + "filler ".repeat(200) + "the first attempt was wrong, so it was redone.";
+  const pasted = 'feedback from claude code in another session: <pasted_content id="6c96"> the check gave the wrong answer </pasted_content>';
+  const d = buildDigest(
+    [
+      human("build the login spec", "2026-11-06T10:00:00Z"),
+      human(summary, "2026-11-06T10:01:00Z"),
+      human(pasted, "2026-11-06T10:02:00Z"),
+      human("dont understand what u mean", "2026-11-06T10:03:00Z"),
+    ].join("\n"),
+  );
+  assert.deepEqual(d.corrections, ["dont understand what u mean"]);
+  assert.equal(d.human_turns, 3, "the compaction summary is not a human turn; the pasted turn is");
+});
+
 test("save, load since marker, retro report", () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), "canon-"));
   init(vault);

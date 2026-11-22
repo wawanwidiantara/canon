@@ -7,6 +7,9 @@ import { scrubDeep } from "./scrub.mjs";
 const CORRECTION_RE =
   /^(no\b|nope|wrong|stop\b|don'?t|dont|not\b|that'?s not|actually|why (did|do|are|is)|undo|revert|i said|i told|you (forgot|missed|should|didn'?t|did not))|\b(wrong|incorrect|not what i|that is not|you forgot|again\?)\b/i;
 
+// The harness inserts this as a user turn when a long session is compacted; it is not the user speaking.
+const COMPACTION_SUMMARY_RE = /^This session is being continued from a previous conversation/;
+
 const clip = (s, n) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n) + "…" : t;
@@ -84,9 +87,10 @@ export function buildDigest(jsonl) {
       if (typeof c === "string") {
         if (o.origin?.kind === "human" || o.origin === undefined) {
           const text = c.trim();
-          if (text && !text.startsWith("<") && !text.startsWith("[")) {
+          if (text && !text.startsWith("<") && !text.startsWith("[") && !COMPACTION_SUMMARY_RE.test(text)) {
             d.human_turns++;
-            if (CORRECTION_RE.test(text)) d.corrections.push(clip(text, 200));
+            // Pasted material is not the user correcting the agent, even when it contains "wrong".
+            if (!text.includes("<pasted_content") && CORRECTION_RE.test(text)) d.corrections.push(clip(text, 200));
           }
         }
       } else if (Array.isArray(c)) {
