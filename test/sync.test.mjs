@@ -245,6 +245,8 @@ function syncFixture() {
   init(vault);
   git(vault, "remote", "add", "origin", remote);
   ident(vault);
+  // The remote's HEAD must name the vault's branch, whatever init.defaultBranch is on this machine.
+  git(remote, "symbolic-ref", "HEAD", `refs/heads/${git(vault, "symbolic-ref", "--short", "HEAD").trim()}`);
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   mapProject(vault, "demo", repo);
