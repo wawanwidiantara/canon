@@ -103,3 +103,52 @@ test("session-end hook saves a digest for a mapped repo, nothing elsewhere", () 
   assert.equal(run(repo).status, 0);
   assert.equal(loadDigests(vault, "demo").length, 1);
 });
+
+test("buildDigest: Stop hook feedback and compactions are counted apart from corrections", () => {
+  const d = buildDigest(
+    [
+      human("build it", "2026-11-06T10:00:00Z"),
+      human("Stop hook feedback: spec stale, that is wrong", "2026-11-06T10:01:00Z"),
+      human("This session is being continued from a previous conversation that ran out of context.", "2026-11-06T10:02:00Z"),
+    ].join("\n"),
+  );
+  assert.equal(d.hook_blocks, 1);
+  assert.equal(d.compactions, 1);
+  assert.equal(d.human_turns, 1);
+  assert.deepEqual(d.corrections, []);
+});
+
+test("retroReport: frustrated corrections first and whole, errors by kind, ignored steering file warned", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "canon-ig-"));
+  spawnSync("git", ["init", "-q"], { cwd: repo });
+  fs.writeFileSync(path.join(repo, ".gitignore"), "/.claude\n");
+  const long = "we already have rules about tables, " + "x".repeat(450) + " END";
+  const d = buildDigest(
+    [
+      rec({ type: "user", cwd: repo, timestamp: "2026-11-06T10:00:00Z", origin: { kind: "human" }, message: { role: "user", content: "no, wrong file" } }),
+      human(long, "2026-11-06T10:01:00Z"),
+      asst("m1", [use("t1", "bash", {}), use("t2", "Bash", { command: "ls" })], { input_tokens: 1, output_tokens: 1 }),
+      result("t1", "No such tool available: bash", true),
+      result("t2", "exit 1", true),
+    ].join("\n"),
+  );
+  const rep = retroReport([d]);
+  assert.ok(rep.indexOf("we already have") < rep.indexOf("no, wrong file"), "frustrated first");
+  assert.match(rep, /END/, "long correction kept whole");
+  assert.match(rep, /wrong tool name 1/);
+  assert.match(rep, /command failed 1/);
+  assert.match(rep, /git-ignores \.claude\/CLAUDE\.md/);
+});
+
+test("canon query with only options lists drafts; retro skill requires lessons", () => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), "canon-"));
+  init(vault);
+  const run = (...a) => spawnSync(process.execPath, [path.join(ROOT, "bin/canon.mjs"), ...a], { encoding: "utf8", env: { ...process.env, CANON_VAULT: vault } });
+  mapProject(vault, "demo", fs.mkdtempSync(path.join(os.tmpdir(), "canon-r-")));
+  assert.equal(run("new", "lesson", "demo", "first-one").status, 0);
+  assert.match(run("query", "--type", "lesson", "--project", "demo").stdout, /demo-lesson-001-first-one/);
+  const skill = fs.readFileSync(path.join(ROOT, "skills/retro/SKILL.md"), "utf8");
+  assert.match(skill, /One lesson per class/);
+  assert.match(skill, /global-rule/);
+  assert.match(skill, /git check-ignore/);
+});

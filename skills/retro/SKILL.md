@@ -51,6 +51,12 @@ Show the candidates in order of severity, each with: evidence, proposed fix, the
 
 Keep the list short. Apply the few fixes that will hold, not every idea.
 
+## Required before you finish
+
+- **One lesson per class.** Every class of two or more corrections gets a `lesson` doc (`canon new lesson <project> <slug>`), even when a test or note also covers part of it. Leave `enforced` false until a check is proven. Without the lesson the next retro cannot see a repeat.
+- **Global rule?** If a correction says "like we did in <other project>" or "we already have rules for this", ask whether it should become a `global-rule` doc with a pointer from this project.
+- **Is the file shared?** Before you propose editing a file, run `git check-ignore <file>`. A git-ignored note (for example `.claude/CLAUDE.md` under `/.claude`) never reaches other devices or CI; route the fix to a tracked file. `canon retro` warns about the instruction file.
+
 ## Next
 
 Ship each approved fix through `flow`. A code-shaped fix is a normal change to the repo and needs its own test.

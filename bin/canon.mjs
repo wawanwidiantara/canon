@@ -143,9 +143,13 @@ async function main(argv) {
       return;
     }
     case "verify": {
-      const r = verifySpec(findVault(), pos[0]);
-      for (const w of r.warnings) console.log(`warning: ${w}`);
-      return console.log(`verified ${pos[0]}`);
+      if (!pos.length) throw new Error("verify needs a doc id");
+      for (const id of pos) {
+        const r = verifySpec(findVault(), id);
+        for (const w of r.warnings) console.log(`warning: ${w}`);
+        console.log(`verified ${id}`);
+      }
+      return;
     }
     case "mutate": {
       const repo = process.cwd();

@@ -2,6 +2,7 @@
 // LLM. The retro skill reads digests instead of raw transcripts, which are huge.
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { scrubDeep } from "./scrub.mjs";
 
 const CORRECTION_RE =
@@ -9,6 +10,12 @@ const CORRECTION_RE =
 
 // The harness inserts this as a user turn when a long session is compacted; it is not the user speaking.
 const COMPACTION_SUMMARY_RE = /^This session is being continued from a previous conversation/;
+
+// A blocking Stop hook comes back as a user turn; it is the harness speaking, not the user.
+const HOOK_FEEDBACK_RE = /^Stop hook feedback:/;
+
+// Words that mark a repeat or frustration. A ranking aid for the report, never a verdict.
+const FRUSTRATION_RE = /\b(already|again|we have|we already|i said|i told|fuck\w*|shit\w*|damn|wtf|stupid)\b/i;
 
 const clip = (s, n) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
@@ -29,6 +36,8 @@ export function buildDigest(jsonl) {
     started: null,
     ended: null,
     human_turns: 0,
+    hook_blocks: 0, // Stop hook feedback turns
+    compactions: 0, // context-compaction summaries
     tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
     tools: {},
     edited: [],
@@ -87,10 +96,12 @@ export function buildDigest(jsonl) {
       if (typeof c === "string") {
         if (o.origin?.kind === "human" || o.origin === undefined) {
           const text = c.trim();
-          if (text && !text.startsWith("<") && !text.startsWith("[") && !COMPACTION_SUMMARY_RE.test(text)) {
+          if (HOOK_FEEDBACK_RE.test(text)) d.hook_blocks++;
+          else if (COMPACTION_SUMMARY_RE.test(text)) d.compactions++;
+          else if (text && !text.startsWith("<") && !text.startsWith("[")) {
             d.human_turns++;
             // Pasted material is not the user correcting the agent, even when it contains "wrong".
-            if (!text.includes("<pasted_content") && CORRECTION_RE.test(text)) d.corrections.push(clip(text, 200));
+            if (!text.includes("<pasted_content") && (CORRECTION_RE.test(text) || FRUSTRATION_RE.test(text))) d.corrections.push(clip(text, 600));
           }
         }
       } else if (Array.isArray(c)) {
@@ -175,6 +186,27 @@ const tally = (items, keyFn) => {
   return [...m].sort((a, b) => b[1] - a[1]);
 };
 
+export function errorKind(e) {
+  const m = `${e.message ?? ""}`;
+  if (/no such tool/i.test(m)) return "wrong tool name";
+  if (/permission|denied|not allowed|auto mode/i.test(m)) return "permission denied";
+  if (/invalid|unexpected|missing required|inputvalidation|must be/i.test(m)) return "wrong arguments";
+  return e.tool === "Bash" ? "command failed" : "other";
+}
+
+// Sessions whose repo git-ignores the project instruction file: a note put there
+// stays on one device. Silent when the directory is gone or is not a repo.
+export function ignoredSteering(digests) {
+  const hit = new Set();
+  for (const cwd of new Set(digests.map((d) => d.cwd).filter(Boolean))) {
+    try {
+      execFileSync("git", ["-C", cwd, "check-ignore", "-q", ".claude/CLAUDE.md"], { stdio: "ignore" });
+      hit.add(cwd);
+    } catch {}
+  }
+  return [...hit];
+}
+
 // Compact text for the retro skill: what to look at, not what to conclude.
 export function retroReport(digests, { max = 6000 } = {}) {
   if (!digests.length) return "No new session digests since the last retro.";
@@ -187,16 +219,25 @@ export function retroReport(digests, { max = 6000 } = {}) {
   for (const d of digests) {
     L.push(`- ${(d.started ?? "").slice(0, 10)} ${String(d.session_id).slice(0, 8)} "${clip(d.title ?? "", 60)}": ${d.human_turns} turns, out ${d.tokens.output}, ${d.errors.length} tool error(s), ${d.corrections.length} correction(s)`);
   }
+  // Digests written before these counters existed have no such fields.
+  const hooks = sum((d) => d.hook_blocks ?? 0);
+  const compactions = sum((d) => d.compactions ?? 0);
+  if (hooks || compactions) L.push(`Not corrections: ${hooks} Stop hook block(s), ${compactions} context compaction(s).`);
+  // Frustrated or repeated corrections first: they are the strongest signal.
   const corrections = digests.flatMap((d) => d.corrections);
-  if (corrections.length) {
-    L.push("", "User corrections (candidate mistakes the agent made):");
-    for (const c of corrections.slice(0, 15)) L.push(`- ${c}`);
+  const ranked = [...corrections.filter((c) => FRUSTRATION_RE.test(c)), ...corrections.filter((c) => !FRUSTRATION_RE.test(c))];
+  if (ranked.length) {
+    L.push("", "User corrections (candidate mistakes the agent made; repeats and frustration first):");
+    for (const c of ranked.slice(0, 15)) L.push(`- ${c}`);
   }
-  const errs = tally(digests.flatMap((d) => d.errors), (e) => `${e.tool}: ${e.what} -> ${e.message}`).slice(0, 12);
-  if (errs.length) {
-    L.push("", "Tool errors (count, tool, what, message):");
-    for (const [k, n] of errs) L.push(`- ${n}x ${k}`);
+  const errors = digests.flatMap((d) => d.errors);
+  const kinds = tally(errors, errorKind);
+  if (kinds.length) {
+    L.push("", `Tool errors by kind: ${kinds.map(([k, n]) => `${k} ${n}`).join(", ")}`);
+    L.push("Most repeated (count, tool, what, message):");
+    for (const [k, n] of tally(errors, (e) => `${e.tool}: ${e.what} -> ${e.message}`).slice(0, 12)) L.push(`- ${n}x ${k}`);
   }
+  for (const cwd of ignoredSteering(digests)) L.push("", `Warning: ${cwd} git-ignores .claude/CLAUDE.md. A steering note there never reaches other devices or CI; route the fix to a tracked file.`);
   const reads = tally(digests.flatMap((d) => d.repeated_reads.map((r) => ({ file: r.file }))), (r) => r.file).slice(0, 8);
   if (reads.length) {
     L.push("", "Files re-read 3+ times in a session (navigation problem?):");

@@ -195,6 +195,20 @@ export function listActive(vault, project, type) {
   }
 }
 
+// Docs filtered by project, type and status alone, drafts included. Superseded
+// docs stay hidden unless asked for, like in a text search.
+export function listFiltered(vault, { project, type, status } = {}) {
+  const db = openIndex(vault);
+  try {
+    return db
+      .prepare("SELECT * FROM docs WHERE (? IS NULL OR project = ?) AND (? IS NULL OR type = ?) AND (CASE WHEN ? IS NULL THEN status != 'superseded' ELSE status = ? END) ORDER BY project, type, id")
+      .all(project ?? null, project ?? null, type ?? null, type ?? null, status ?? null, status ?? null)
+      .map(fmt);
+  } finally {
+    db.close();
+  }
+}
+
 // Print a whole doc or just one section (saves tokens vs reading the file).
 export function show(vault, id, section) {
   const doc = listDocs(vault).find((d) => d.data?.id === id);
