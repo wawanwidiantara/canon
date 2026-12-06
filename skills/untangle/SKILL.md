@@ -11,6 +11,19 @@ Find the structural problems in one area, then group them under the few fixes th
 
 Work on the area the user named. If none was named, ask for one. Do not audit the whole repo in one session.
 
+## Design terms
+
+<!-- Adapted from mattpocock/skills `codebase-design` (MIT, Matt Pocock). -->
+
+Use these words exactly. Do not write component, service, API or boundary in their place.
+
+- **Module**: anything with an interface and an implementation, at any scale: a function, a class, a package.
+- **Interface**: everything a caller must know to use the module: types, ordering, error modes, required config.
+- **Depth**: how much behavior a caller gets per unit of interface it must learn. Deep is a small interface over a lot of behavior. Shallow is an interface about as big as its body.
+- **Seam**: where a module's interface sits, a place you can change behavior without editing there. Where it goes is its own decision.
+- **Adapter**: a concrete thing that fills an interface at a seam.
+- **Leverage**: what callers get from depth. **Locality**: what maintainers get from depth, since change and bugs gather in one place.
+
 ## 1. Orient
 
 - `canon query --governs <path>` and `canon query <area>` for the specs and ADRs that already cover this area. A decision recorded there is not a problem.
@@ -59,9 +72,13 @@ Write each fix with the problems it solves listed under it:
   - `ui/CommandPalette.tsx:55` keeps its own list of actions and is missing the newer ones.
 ```
 
+### Shape the top fix
+
+For the first fix only, do not stop at "make it deeper". Write two or three candidate interfaces for the module. For each give the callers it serves, what it hides, and how a test at its seam would look. A module is deep when a caller needs no knowledge of its internals. Pick one and say why. Record the choice under the fix.
+
 ## 4. Record it
 
-`canon new audit <project> untangle-<area>`. Put the area, the evidence you used and what you left out under Scope. Put the fixes with their problems under Findings, most valuable first. Then `canon validate`.
+Run `canon query untangle-<area>` first. If an audit for the area exists, update it instead of writing a second one, and note how many problems each landed fix removed. Otherwise `canon new audit <project> untangle-<area>`. Put the area, the evidence you used and what you left out under Scope. Put the fixes with their problems under Findings, most valuable first. Then `canon validate`.
 
 **Reply** with the fixes in order, each with the number of problems it removes and the specs it would make stale (`canon query --governs <path>`). Suggest which fix to take first through `flow`. Do not start any fix the user has not chosen.
 

@@ -13,6 +13,8 @@ The glossary is one `context` doc per project: find it with `canon query glossar
 
 `- **Term**: what it means in one sentence. _Avoid_: synonyms we do not use.`
 
+Most repos hold one [bounded context](https://martinfowler.com/bliki/BoundedContext.html), so one glossary. When a repo holds several, give each its own glossary doc, such as `glossary-billing`. For the words used to talk about design (module, interface, depth, seam), see the design terms in `untangle`.
+
 It holds language only: no implementation details, decisions or specs.
 
 ## During a session

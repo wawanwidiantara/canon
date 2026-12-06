@@ -31,6 +31,8 @@ Follow the steps in order. Scale to the size of the change, and stop at each mar
    - Attack the premise. When two fixes that share an assumption fail the same way, write the assumption in one sentence and remove it before trying again.
    - Make operations idempotent: running twice, or after a crash halfway, ends in the same state.
    - Give each piece of state one writer, enforced by structure.
+   - End the Build step with a list of changes that no behavior asks for. Show it and ask the user to keep or drop each one. Never remove something the user did not reject.
+   - A structural fix with no behavior change runs the existing tests at the public seam before and after, with no test edits. A fix that needs test edits is a behavior change and needs a spec.
 7. **Close the phase.**
    - `mutation-testing` on the changed files, then add the tests that matter.
    - `quality-check`, fix real findings. When the repo has `canon.gate.json`, `canon gate full` must pass before you close.
@@ -57,6 +59,8 @@ Most skills run from this flow. The manual-only ones (marked) wait until you or 
 | End of a phase | `mutation-testing`, then `quality-check` |
 | Prose reads like generic AI output | `unslop` (manual) |
 | Changes keep landing in several places | `untangle` (manual) |
+| Designing a new module or boundary | `grilling`, then `untangle` (manual) for the interface |
+| A refactor with no behavior change | `tdd`, with the Build rule on structural fixes |
 | The same correction came twice, in the code or in agent behavior | `retro` (manual) |
 | Switching sessions or clearing a long chat | `handoff` (manual) |
 
