@@ -116,7 +116,7 @@ test("sessionBrief reports stale anchors", () => {
   const p = path.join(vault, "projects/demo/02_specs", specFile);
   fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace("status: draft", "status: active"));
   fs.writeFileSync(path.join(repo, "src/a.php"), "v2\n");
-  assert.match(sessionBrief(vault, "demo"), /Stale: demo-spec-001-login \(changed src\/a\.php/);
+  assert.match(sessionBrief(vault, "demo"), /Stale from earlier work: 1 spec\(s\): demo-spec-001-login/);
   assert.ok(loadConfig(vault).projects.demo);
 });
 

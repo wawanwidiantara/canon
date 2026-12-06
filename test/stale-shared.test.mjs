@@ -39,7 +39,7 @@ test("the stale command, the session brief and the stop check agree on the same 
   assert.match(text, /changed src\/a\.php@[0-9a-f]{12}, missing src\/b\.php@[0-9a-f]{12}/);
 
   assert.deepEqual(staleFor(vault, "demo").map((s) => ({ id: s.id, problems: s.problems })), command.map((s) => ({ id: s.id, problems: s.problems })));
-  assert.ok(sessionBrief(vault, "demo").includes(`Stale: ${spec.id} (${text})`));
+  assert.ok(sessionBrief(vault, "demo").includes(`Stale from earlier work: 1 spec(s): ${spec.id}.`));
   assert.ok(stopReasons(vault, "demo").some((r) => r.startsWith(`${spec.id} is stale (${text})`)));
 });
 
@@ -53,6 +53,6 @@ test("a project with no repo mapped adds no stale entry to the brief or the stop
 
   assert.deepEqual(findStale(vault).map((s) => s.problems[0].kind), ["no-repo-mapped"]);
   assert.deepEqual(staleFor(vault, "demo"), []);
-  assert.doesNotMatch(sessionBrief(vault, "demo"), /Stale:/);
+  assert.doesNotMatch(sessionBrief(vault, "demo"), /Stale from earlier work/);
   assert.deepEqual(stopReasons(vault, "demo").filter((r) => /is stale/.test(r)), []);
 });

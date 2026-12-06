@@ -24,13 +24,13 @@ const USAGE = `canon <command>
   confirm <spec-id> <B#>                   mark a behavior done by hand (no test); the hook asks you first
   anchor <doc-id> <path...>                record code files a spec, adr or data-model claims about
   stale [--mark] [--diff]                  list specs whose code changed; --mark sets needs-review; --diff shows what changed since each was confirmed
-  verify <doc-id>                          confirm the doc matches code, re-hash anchors
+  verify <doc-id>...                        confirm the doc matches code, re-hash anchors
   status [project]                         behavior progress per spec
   mutate [--base B] [--run]                mutation tool for this repo scoped to changed files; --run executes, prints survivors only
   digest <transcript.jsonl> [--project P]  summarize a session (saved to the vault if --project given)
   retro [project] [--done]                 report on session digests since the last retro; --done marks it reviewed
   index                                    rebuild the search index (queries do this automatically when docs change)
-  query <text> [--project P] [--type T] [--status S] [--limit N]   full-text search
+  query [text] [--project P] [--type T] [--status S] [--limit N]   full-text search
   query --governs <path>                   specs that govern a code path
   query --deps <id> | --dependents <id>    what a doc builds on / what builds on it
   query --open [--project P]               unfinished behaviors
@@ -195,7 +195,10 @@ async function main(argv) {
       if (typeof f.dependents === "string") return out(ix.dependents(vault, f.dependents));
       if (f.open) return out(ix.openBehaviors(vault, project));
       if (typeof f.active === "string") return out(ix.listActive(vault, f.active, typeof f.type === "string" ? f.type : undefined));
-      if (!pos.length) throw new Error("query needs text or one of --governs --deps --dependents --open --active");
+      const type = typeof f.type === "string" ? f.type : undefined;
+      const status = typeof f.status === "string" ? f.status : undefined;
+      if (!pos.length && (project || type || status)) return out(ix.listFiltered(vault, { project, type, status }));
+      if (!pos.length) throw new Error("query needs text, --project/--type/--status, or one of --governs --deps --dependents --open --active");
       return out(ix.search(vault, pos.join(" "), { project, type: typeof f.type === "string" ? f.type : undefined, status: typeof f.status === "string" ? f.status : undefined, limit: Number(f.limit) || 8 }));
     }
     case "claim": {

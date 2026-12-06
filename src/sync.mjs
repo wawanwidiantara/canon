@@ -54,6 +54,38 @@ export function pullIfDue(vault, { minutes = 10 } = {}) {
 // git's wording when it cannot talk to the remote at all (auth, DNS, timeout), as opposed to a merge conflict.
 const UNREACHABLE = /permission denied|could not read from remote|could not resolve host|unable to access|connection (timed out|refused)|does not appear to be a git repository|authentication failed/i;
 
+// A sync that could not finish is remembered on this device (never in the vault), so the next
+// session brief can say so. A successful sync clears it.
+const problemFile = (vault) => path.join(vault, ".canon", "sync-problem.txt");
+export const readSyncProblem = (vault) => {
+  try {
+    return fs.readFileSync(problemFile(vault), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+};
+const recordSyncProblem = (vault, text) => {
+  fs.mkdirSync(path.dirname(problemFile(vault)), { recursive: true });
+  fs.writeFileSync(problemFile(vault), text.split("\n")[0] + "\n");
+};
+const clearSyncProblem = (vault) => fs.rmSync(problemFile(vault), { force: true });
+
+// The session-end sync: on unless sync.sessionEnd is false. It never throws and never edits a doc;
+// a failure keeps the local commit and is recorded for the next session brief.
+export function sessionEndSync(vault) {
+  if (syncSettings(vault).sessionEnd === false) return { ran: false, why: "off" };
+  try {
+    return { ran: true, log: syncVault(vault) };
+  } catch (e) {
+    try {
+      recordSyncProblem(vault, String(e?.message ?? e));
+    } catch {
+      // nothing more can be done
+    }
+    return { ran: true, error: String(e?.message ?? e) };
+  }
+}
+
 export function syncVault(vault, { push = true, message } = {}) {
   const log = [];
   const s = vaultState(vault);
@@ -67,6 +99,7 @@ export function syncVault(vault, { push = true, message } = {}) {
   }
   if (!s.hasRemote) {
     log.push("no remote configured; nothing to pull or push");
+    clearSyncProblem(vault);
     return log;
   }
   const pull = run(vault, ["pull", "--rebase", "--quiet"], { net: true, timeout: 60000 });
@@ -86,6 +119,7 @@ export function syncVault(vault, { push = true, message } = {}) {
     }
     log.push("pushed");
   }
+  clearSyncProblem(vault);
   return log;
 }
 
@@ -101,7 +135,7 @@ export function setupDevice(vaultPath, { env = process.env, platform = process.p
 
 export function syncSettings(vault) {
   try {
-    return { pullOnStart: true, digests: false, ...(loadConfig(vault).sync ?? {}) };
+    return { pullOnStart: true, digests: false, sessionEnd: true, ...(loadConfig(vault).sync ?? {}) };
   } catch {
     return { pullOnStart: false, digests: false };
   }

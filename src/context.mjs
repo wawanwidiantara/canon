@@ -9,9 +9,9 @@ import { UNFINISHED } from "./schema.mjs";
 import { validate } from "./validate.mjs";
 import { deviceVault, listDocs, loadConfig, loadLocal, lockVault, saveLocal } from "./vault.mjs";
 import { gitTop, normalizeRemote, originOf } from "./remote.mjs";
-import { pullIfDue, syncSettings, vaultState } from "./sync.mjs";
+import { pullIfDue, readSyncProblem, syncSettings, vaultState } from "./sync.mjs";
 import { lastRetro, loadDigests } from "./digest.mjs";
-import { describeProblems, repoFor, worktreeOf } from "./anchors.mjs";
+import { describeProblems, hashFile, parseAnchor, repoFor, worktreeOf } from "./anchors.mjs";
 import { formatGate, loadGate, runGate } from "./gates.mjs";
 import { canonical, configDir, isWithin, toPosix } from "./platform.mjs";
 import { inspect as cgInspect } from "./codegraph.mjs";
@@ -100,6 +100,32 @@ export function staleFor(vault, project) {
     .map(({ id, problems }) => ({ id, problems }));
 }
 
+// Where each stale spec's problem files stand now: id -> { path: current hash, or "missing" }.
+// Taken at session start, it tells later which stale specs this session made worse.
+export function staleSnapshot(vault, project) {
+  const repo = repoFor(loadConfig(vault), project);
+  const out = {};
+  if (!repo) return out;
+  for (const s of staleFor(vault, project)) {
+    out[s.id] = {};
+    for (const p of s.problems) {
+      const a = parseAnchor(p.anchor);
+      if (!a) continue;
+      const abs = path.join(repo, a.path);
+      out[s.id][a.path] = fs.existsSync(abs) ? hashFile(abs) : "missing";
+    }
+  }
+  return out;
+}
+
+// A stale spec is this session's work when one of its problem files differs from the session-start
+// snapshot, or it was not stale then. With no snapshot every stale spec counts, as before.
+export function touchedThisSession(vault, project, stale, base) {
+  if (!base) return stale;
+  const now = staleSnapshot(vault, project);
+  return stale.filter((s) => !base[s.id] || Object.entries(now[s.id] ?? {}).some(([f, h]) => base[s.id][f] !== h));
+}
+
 // Corrections since the last retro that make one worth running.
 const RETRO_DUE_CORRECTIONS = 3;
 
@@ -124,6 +150,8 @@ export function sessionBrief(vault, project, { pull = null } = {}) {
   const corrections = digests.reduce((n, d) => n + d.corrections.length, 0);
   if (corrections >= RETRO_DUE_CORRECTIONS) lines.push(`Retro is due: ${digests.length} sessions, ${corrections} corrections since the last retro. Suggest running the \`retro\` skill when the current task is done; do not run it unasked.`);
   if (pull && !pull.ok && pull.skipped) lines.push(`Vault sync: ${pull.skipped}.`);
+  const problem = readSyncProblem(vault);
+  if (problem) lines.push(`Vault sync did not finish at the end of the last session (${problem}). Your changes are committed locally; fix it, then run \`canon sync\`.`);
   const vs = vaultState(vault);
   if (vs.git && vs.hasRemote && vs.ahead > 0) lines.push(`Vault has ${vs.ahead} commit(s) not pushed; \`canon sync\` publishes them.`);
   if (work.length) {
@@ -133,7 +161,11 @@ export function sessionBrief(vault, project, { pull = null } = {}) {
       for (const o of w.open.slice(0, 5)) lines.push(`  - ${o}`);
     }
   } else lines.push("No open specs.");
-  for (const s of stale) lines.push(`Stale: ${s.id} (${describeProblems(s.problems)}) - review, then \`canon verify ${s.id}\`.`);
+  if (stale.length) {
+    const names = stale.slice(0, 3).map((s) => s.id).join(", ");
+    const more = stale.length > 3 ? ` and ${stale.length - 3} more` : "";
+    lines.push(`Stale from earlier work: ${stale.length} spec(s): ${names}${more}. See \`canon stale --diff\`, review, then \`canon verify <id>...\`. The Stop hook only stops for specs whose code this session changes.`);
+  }
   if (findings.length) lines.push(`Doc validation: ${findings.length} finding(s). Run \`canon validate\`.`);
   return lines.join("\n");
 }
@@ -181,7 +213,7 @@ export function markSession(vault, project, sessionId) {
   } catch {
     // first session for this repo
   }
-  fs.writeFileSync(f, JSON.stringify({ id: sessionId ?? "none", ms: Date.now(), code: gitState(repo) }));
+  fs.writeFileSync(f, JSON.stringify({ id: sessionId ?? "none", ms: Date.now(), code: gitState(repo), stale: staleSnapshot(vault, project) }));
 }
 
 function sessionMarker(vault, project) {
@@ -195,6 +227,7 @@ function sessionMarker(vault, project) {
 
 export const sessionStartMs = (vault, project) => sessionMarker(vault, project).ms ?? null;
 export const sessionStartCode = (vault, project) => sessionMarker(vault, project).code ?? null;
+export const sessionStartStale = (vault, project) => sessionMarker(vault, project).stale ?? null;
 
 export function docsTouchedSince(vault, project, ms) {
   const root = path.join(vault, "projects", project);
@@ -224,19 +257,21 @@ function skipped(repo, state) {
 }
 
 // Why the turn should not end yet, or [] if fine.
-export function stopReasons(vault, project, { since = null, baseCode = null } = {}) {
+export function stopReasons(vault, project, { since = null, baseCode = null, baseStale = null } = {}) {
   const reasons = [];
   const findings = projectFindings(vault, project);
   if (findings.length) reasons.push(`canon validate found ${findings.length} problem(s):\n${findings.slice(0, 8).map((f) => `- ${f}`).join("\n")}`);
-  for (const s of staleFor(vault, project)) {
+  const touched = touchedThisSession(vault, project, staleFor(vault, project), baseStale);
+  for (const s of touched) {
     reasons.push(`${s.id} is stale (${describeProblems(s.problems)}). Update the doc to match the code, then run \`canon verify ${s.id}\`.`);
   }
+  if (touched.length > 1) reasons.push(`To confirm every spec above once it matches the code: \`canon verify ${touched.map((s) => s.id).join(" ")}\`.`);
   const repo = repoFor(loadConfig(vault), project);
   const code = repo ? gitState(repo) : null;
   const docs = gitState(vault, [path.join("projects", project)]);
-  const touched = since != null ? docsTouchedSince(vault, project, since) : null;
-  const docsChanged = (docs !== null && docs !== "") || touched === true;
-  const known = docs !== null || touched !== null;
+  const docsEdited = since != null ? docsTouchedSince(vault, project, since) : null;
+  const docsChanged = (docs !== null && docs !== "") || docsEdited === true;
+  const known = docs !== null || docsEdited !== null;
   if (code && code !== baseCode && known && !docsChanged && !skipped(repo, code)) {
     reasons.push(
       `Code changed in ${repo} but no doc changed under projects/${project}. Update or create the spec (\`canon new spec ${project} <slug>\`, \`canon task\`, \`canon anchor\`). If these changes need no doc, run \`canon skip-docs\` in the repo.`,

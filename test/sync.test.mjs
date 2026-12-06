@@ -236,3 +236,58 @@ test("sync names an unreachable remote instead of calling it a conflict", () => 
   assert.throws(() => syncVault(vault), /could not reach the remote[\s\S]*safe, committed locally[\s\S]*SSH host/);
   assert.equal(git(vault, "status", "--porcelain").trim(), "");
 });
+
+function syncFixture() {
+  const root = tmp();
+  const remote = path.join(root, "remote.git");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  const vault = path.join(root, "vault");
+  init(vault);
+  git(vault, "remote", "add", "origin", remote);
+  ident(vault);
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  mapProject(vault, "demo", repo);
+  return { root, remote, vault, repo };
+}
+const hook = (vault, cwd, extra = {}) =>
+  spawnSync(process.execPath, [path.join(ROOT, "hooks/session-end.mjs")], { input: JSON.stringify({ cwd, session_id: "x", ...extra }), encoding: "utf8", env: { ...process.env, CANON_VAULT: vault } });
+
+test("session end: commits, rebases and pushes the vault; off setting and unmapped dirs do nothing", () => {
+  const { remote, vault, repo, root } = syncFixture();
+  git(vault, "add", "-A"); git(vault, "commit", "-q", "-m", "init"); git(vault, "push", "-q", "-u", "origin", "HEAD");
+  newDoc(vault, { type: "spec", project: "demo", slug: "one" });
+  assert.equal(hook(vault, repo).status, 0);
+  assert.equal(vaultState(vault).dirty, 0);
+  assert.match(execFileSync("git", ["-C", remote, "log", "--oneline"], { encoding: "utf8" }), /sync vault/);
+  const cfg = path.join(vault, "canon.config.json");
+  const c = JSON.parse(fs.readFileSync(cfg, "utf8")); c.sync = { sessionEnd: false }; fs.writeFileSync(cfg, JSON.stringify(c, null, 2));
+  git(vault, "add", "-A"); git(vault, "commit", "-q", "-m", "cfg");
+  newDoc(vault, { type: "spec", project: "demo", slug: "two" });
+  hook(vault, repo);
+  assert.equal(vaultState(vault).dirty, 1, "off: the new doc stays uncommitted");
+  c.sync = {}; fs.writeFileSync(cfg, JSON.stringify(c, null, 2));
+  const other = fs.mkdtempSync(path.join(root, "other-"));
+  hook(vault, other);
+  assert.equal(vaultState(vault).dirty, 2, "unmapped directory: nothing happens (config edit plus doc)");
+});
+
+test("session end: a conflict keeps the local commit, is reported at the next brief and cleared by a good sync", () => {
+  const { remote, vault, repo, root } = syncFixture();
+  const doc = path.join(vault, "note.md");
+  fs.writeFileSync(doc, "base\n");
+  git(vault, "add", "-A"); git(vault, "commit", "-q", "-m", "init"); git(vault, "push", "-q", "-u", "origin", "HEAD");
+  const clone = path.join(root, "clone");
+  execFileSync("git", ["clone", "-q", remote, clone]); ident(clone);
+  fs.writeFileSync(path.join(clone, "note.md"), "remote change\n");
+  git(clone, "commit", "-qam", "remote"); git(clone, "push", "-q");
+  fs.writeFileSync(doc, "local change\n");
+  const r = hook(vault, repo);
+  assert.equal(r.status, 0, "the hook never fails the session");
+  assert.equal(git(vault, "log", "-1", "--format=%s").trim().startsWith("chore: sync vault"), true, "local commit is kept");
+  assert.match(sessionBrief(vault, "demo"), /Vault sync did not finish/);
+  fs.writeFileSync(doc, "base\n");
+  git(vault, "reset", "-q", "--hard", "HEAD~1"); git(vault, "pull", "-q", "--rebase");
+  syncVault(vault);
+  assert.doesNotMatch(sessionBrief(vault, "demo"), /Vault sync did not finish/);
+});
