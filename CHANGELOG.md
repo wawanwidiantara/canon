@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.18
+
+- **Session-end sync, on by default.** When a session ends in a mapped project, the vault is committed, rebased on its remote and pushed, once, with no turn spent on it. It pushes everything, drafts included (canon-adr-004). Turn it off with `"sync": { "sessionEnd": false }` in the vault config. A conflict or unreachable remote stops it, keeps the local commit, and the next session brief says so until a sync succeeds. The SessionEnd hook timeout is now 130 seconds.
+
+- Stop hook scoped to the session. A stale spec now stops the turn only when one of its stale files changed after the session started, however it changed (edit tool, shell, by hand). Older stale specs show as one line in the session-start brief. When several specs stop a turn, the message ends with one `canon verify` command, and `canon verify` takes several ids. `flow` ends the Build step with a list of changes no behavior asks for, which you keep or drop.
+
+- Ideas from `mattpocock/skills`. `handoff` notes start with the date and say their claims may have moved on. `untangle` defines module, interface, depth, seam, adapter, leverage and locality, and `domain-model` points to them and to the bounded-context idea. The contributing guide has rules for writing a skill, and a test keeps every skill description under 300 characters and says when to use it.
+
+- Architecture in existing skills. `untangle` now shapes the top fix (two or three candidate interfaces, then a pick) and updates an existing audit instead of writing a second one. `flow` says a structural fix runs the existing tests before and after with no test edits, and routes new-module design and no-behavior-change refactors.
+
+- Retro signal fixes, from the spendiq retro. `Stop hook feedback:` turns and compaction summaries are counted apart and never as corrections. `canon retro` lists repeated or frustrated corrections first and keeps them up to 600 characters, groups tool errors by kind (wrong tool name, permission denied, wrong arguments, command failed), and warns when a session's repo git-ignores `.claude/CLAUDE.md`. `canon query` with only `--project`, `--type` or `--status` lists matching docs, drafts included. The `retro` skill now requires one lesson per class of corrections, asks about a global rule, and checks that a file it proposes to edit is not git-ignored.
+
 ## 0.1.17
 
 - Fix: the session digest counted a context-compaction summary and pasted material as user corrections, because the word "wrong" anywhere in a long turn matched. This inflated the correction count in `canon retro` and the "retro is due" message. A compaction summary is now skipped entirely, and a turn that holds pasted material still counts as a human turn but never as a correction.
