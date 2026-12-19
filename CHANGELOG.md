@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.19
+
+- **Quieter, project-scoped commands, from the spendiq feedback.** `canon stale` and `canon query --governs` now show the project mapped to the current repo; `--all` shows every project, and outside a mapped repo nothing changes. The SQLite experimental warning no longer prints; other warnings still do. The session-start brief lists each unfinished spec on one counts line instead of every open behavior (spendiq: 14.5 KB down to 3.1 KB); read behaviors with `canon show <id> --section Behaviors`.
+
+- **The Stop hook no longer reruns the fast gate on unchanged code.** It runs the gate once per change to the code or to `canon.gate.json`, passed or failed. Before, one code change made it rerun every turn (about 27 s for a `vue-tsc` gate).
+
+- **`canon note <spec-id> --section <name> "text"`** adds one bullet to Implementation Decisions or Testing Decisions and writes nothing if the edit would add a validation finding. `canon verify` now refuses a spec that has validation findings.
+
+- **Counts per state.** The brief and `canon status` read `3 done, 4 doing (2 without a test), 5 todo, 2 awaiting you`. An open behavior ending in `(by hand)` counts as awaiting you, not as todo or doing; `canon confirm` drops the marker. No new stored state.
+
 ## 0.1.18
 
 - **Session-end sync, on by default.** When a session ends in a mapped project, the vault is committed, rebased on its remote and pushed, once, with no turn spent on it. It pushes everything, drafts included (canon-adr-004). Turn it off with `"sync": { "sessionEnd": false }` in the vault config. A conflict or unreachable remote stops it, keeps the local commit, and the next session brief says so until a sync succeeds. The SessionEnd hook timeout is now 130 seconds.
