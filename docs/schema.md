@@ -47,7 +47,7 @@ Required on every doc: `id`, `type`, `project`, `stack` (array), `status`, `depe
 
 ## Behaviors
 
-In a spec: `- [ ] B1: statement (test: tests/X.php::name)`. States: `[ ]` todo, `[~]` doing, `[x]` done. Done needs a test; `canon task` also checks the file exists when the project's repo is mapped. A behavior with no automated test is confirmed by a person with `canon confirm`, which writes `(manual: 2026-11-08)` in place of the test link. The brief shows how many done behaviors were confirmed by hand.
+In a spec: `- [ ] B1: statement (test: tests/X.php::name)`. States: `[ ]` todo, `[~]` doing, `[x]` done. Done needs a test; `canon task` also checks the file exists when the project's repo is mapped. A behavior with no automated test is confirmed by a person with `canon confirm`, which writes `(manual: 2026-11-08)` in place of the test link. The brief shows how many done behaviors were confirmed by hand. An open behavior can end with `(by hand)` to say a person must check it: it is counted as `awaiting you`, left out of todo and doing, and the marker is dropped when it is confirmed. Counts read `3 done, 4 doing (2 without a test), 5 todo, 2 awaiting you`.
 
 In a phase: `- [[spec-id#B1]]`. The target spec and behavior must exist.
 

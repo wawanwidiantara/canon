@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { addAnchors, approve, findStale, init, mapProject, newDoc, setTask } from "../src/ops.mjs";
 import { claim, loadClaims } from "../src/packets.mjs";
 import { land } from "../src/land.mjs";
+import { activeSpecText } from "./helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const node = (code) => ({ cmd: process.execPath, args: ["-e", code] });
@@ -30,7 +31,7 @@ function setup(owns = ["src/auth/"]) {
   init(vault, { git: false });
   mapProject(vault, "demo", repo);
   const spec = newDoc(vault, { type: "spec", project: "demo", slug: "s" });
-  let st = fs.readFileSync(spec.file, "utf8").replace("status: draft", "status: active");
+  let st = activeSpecText(fs.readFileSync(spec.file, "utf8"));
   st = st.replace(/## Behaviors\n\n<!--.*?-->/s, "## Behaviors\n\n- [ ] B1: x");
   fs.writeFileSync(spec.file, st);
   addAnchors(vault, spec.id, ["src/auth/a.txt"]);

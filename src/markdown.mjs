@@ -22,7 +22,8 @@ export function getSection(body, name) {
 export const isBlank = (s) => stripComments(s).trim() === "";
 
 // A done behavior carries a test link or a hand confirmation (`(manual: 2026-11-08)`), not both.
-const BEHAVIOR_RE = /^- \[([ x~])\] (B\d+): (.+?)(?: \((?:test: ([^)]+)|manual: ([^)]+))\))?\s*$/;
+// An open behavior may end with `(by hand)`: a person must check it, so it awaits them.
+const BEHAVIOR_RE = /^- \[([ x~])\] (B\d+): (.+?)(?: \((?:test: ([^)]+)|manual: ([^)]+)|(by hand))\))?\s*$/;
 const STATE = { " ": "todo", "~": "doing", x: "done" };
 const MARK = { todo: " ", doing: "~", done: "x" };
 
@@ -34,7 +35,7 @@ export function parseBehaviors(body) {
   for (const line of stripComments(section).split("\n")) {
     if (!line.trim()) continue;
     const m = BEHAVIOR_RE.exec(line);
-    if (m) items.push({ id: m[2], state: STATE[m[1]], text: m[3], test: m[4] ?? null, manual: m[5] ?? null });
+    if (m) items.push({ id: m[2], state: STATE[m[1]], text: m[3], test: m[4] ?? null, manual: m[5] ?? null, byHand: m[6] === "by hand" });
     else bad.push(line);
   }
   return { items, bad };
@@ -55,8 +56,29 @@ export function updateBehavior(body, bid, { state, test, manual }) {
     let t = test ?? (manual ? null : m[4]);
     let h = manual ?? (test ? null : m[5]);
     if (state && state !== "done") h = null;
-    return `- [${mark}] ${bid}: ${m[3]}${t ? ` (test: ${t})` : h ? ` (manual: ${h})` : ""}`;
+    const hand = m[6] && mark !== "x" && !t && !h;
+    return `- [${mark}] ${bid}: ${m[3]}${t ? ` (test: ${t})` : h ? ` (manual: ${h})` : hand ? " (by hand)" : ""}`;
   });
   if (!hit) throw new Error(`behavior ${bid} not found`);
   return out.join("\n");
+}
+
+// Counts per state. An open behavior marked (by hand) is awaiting the user and is not in todo or doing.
+export function behaviorCounts(items) {
+  const open = items.filter((b) => b.state !== "done");
+  const mine = open.filter((b) => !b.byHand);
+  const doing = mine.filter((b) => b.state === "doing");
+  return {
+    done: items.filter((b) => b.state === "done").length,
+    doneByHand: items.filter((b) => b.state === "done" && b.manual).length,
+    doing: doing.length,
+    doingNoTest: doing.filter((b) => !b.test).length,
+    todo: mine.filter((b) => b.state === "todo").length,
+    awaiting: open.length - mine.length,
+  };
+}
+
+// One line of counts: `3 done, 4 doing (2 without a test), 5 todo, 2 awaiting you`.
+export function formatCounts(c) {
+  return `${c.done} done, ${c.doing} doing${c.doingNoTest ? ` (${c.doingNoTest} without a test)` : ""}, ${c.todo} todo${c.awaiting ? `, ${c.awaiting} awaiting you` : ""}${c.doneByHand ? ` (${c.doneByHand} done by hand)` : ""}`;
 }

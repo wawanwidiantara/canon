@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { markSession, sessionBrief, sessionStartStale, stopReasons } from "../src/context.mjs";
 import { addAnchors, init, mapProject, newDoc } from "../src/ops.mjs";
+import { activeSpecText } from "./helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -21,7 +22,7 @@ function fixture(n = 1) {
   for (let i = 1; i <= n; i++) {
     fs.writeFileSync(path.join(repo, `src/f${i}.php`), "v1\n");
     const spec = newDoc(vault, { type: "spec", project: "demo", slug: `s${i}` });
-    fs.writeFileSync(spec.file, fs.readFileSync(spec.file, "utf8").replace("status: draft", "status: active"));
+    fs.writeFileSync(spec.file, activeSpecText(fs.readFileSync(spec.file, "utf8")));
     addAnchors(vault, spec.id, [`src/f${i}.php`]);
     specs.push(spec);
   }

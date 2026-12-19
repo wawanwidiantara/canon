@@ -7,6 +7,7 @@ import { describeProblems } from "../src/anchors.mjs";
 import { sessionBrief, staleFor, stopReasons } from "../src/context.mjs";
 import { addAnchors, findStale, init, mapProject, newDoc } from "../src/ops.mjs";
 import { loadConfig, saveConfig } from "../src/vault.mjs";
+import { activeSpecText } from "./helpers.mjs";
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "canon-"));
@@ -18,7 +19,7 @@ function fixture() {
   init(vault, { git: false });
   mapProject(vault, "demo", repo);
   const spec = newDoc(vault, { type: "spec", project: "demo", slug: "login" });
-  fs.writeFileSync(spec.file, fs.readFileSync(spec.file, "utf8").replace("status: draft", "status: active"));
+  fs.writeFileSync(spec.file, activeSpecText(fs.readFileSync(spec.file, "utf8")));
   return { vault, repo, spec };
 }
 

@@ -254,8 +254,8 @@ export function staleDiff(vault, stale = findStale(vault)) {
   return out;
 }
 
-export function markStale(vault) {
-  const stale = findStale(vault);
+export function markStale(vault, project = null) {
+  const stale = findStale(vault, project);
   // From a linked worktree the stale list describes a branch, not the project, and
   // the status lives in the shared vault. Marking from here would flip it for every session.
   const config = loadConfig(vault);
@@ -300,6 +300,8 @@ function testLinkProblems(repo, specId, body) {
 
 function verifySpecLocked(vault, specId) {
   const doc = mustDoc(vault, specId);
+  const findings = findingsFor(vault, doc);
+  if (findings.length) throw new Error(`cannot verify ${specId}: it has validation findings.\n${findings.map((f) => `- ${f.slice(f.indexOf(": ") + 2)}`).join("\n")}\nFix them, then run \`canon verify ${specId}\` again.`);
   const repo = repoFor(loadConfig(vault), doc.data.project);
   if (!repo) throw new Error(`project '${doc.data.project}' has no repo mapped`);
   const links = testLinkProblems(repo, specId, doc.body);
@@ -311,6 +313,37 @@ function verifySpecLocked(vault, specId) {
   return { warnings: links.warnings };
 }
 
+
+// Sections `canon note` may append to.
+export const NOTE_SECTIONS = ["Implementation Decisions", "Testing Decisions"];
+
+// Appends one bullet to a decisions section of a spec. The file is written, checked, and put back if the
+// edit adds a validation finding, so a refused note changes nothing.
+export function noteSpec(vault, specId, section, text) {
+  return lockVault(vault, `doc-${specId}`, () => {
+    const doc = mustDoc(vault, specId);
+    if (doc.data.type !== "spec") throw new Error(`${specId} is not a spec`);
+    if (!NOTE_SECTIONS.includes(section)) throw new Error(`note can add to ${NOTE_SECTIONS.join(" or ")}, not "${section}"`);
+    const line = String(text ?? "").replace(/\s+/g, " ").trim();
+    if (!line) throw new Error("note needs text");
+    const lines = doc.body.split("\n");
+    const start = lines.findIndex((l) => l.trim() === `## ${section}`);
+    if (start === -1) throw new Error(`${specId} has no ## ${section} section`);
+    let end = lines.findIndex((l, i) => i > start && /^## /.test(l));
+    if (end === -1) end = lines.length;
+    let last = end - 1;
+    while (last > start && !lines[last].trim()) last--;
+    lines.splice(last + 1, 0, `- ${line}`);
+    const before = new Set(findingsFor(vault, doc));
+    write(doc, doc.data, lines.join("\n"));
+    const added = findingsFor(vault, doc).filter((f) => !before.has(f));
+    if (added.length) {
+      write(doc, doc.data, doc.body);
+      throw new Error(`note not added to ${specId}; it would add ${added.length} validation finding(s):\n${added.map((f) => `- ${f.slice(f.indexOf(": ") + 2)}`).join("\n")}`);
+    }
+    return getSection(lines.join("\n"), section).trim();
+  });
+}
 
 // ---- lifecycle -------------------------------------------------------------
 

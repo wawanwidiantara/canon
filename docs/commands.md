@@ -31,7 +31,7 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 | Command | What it does |
 |---|---|
 | `canon validate` | Checks every doc: frontmatter, ids, links, sections, behaviors, anchors. Exit 1 on findings. |
-| `canon stale [--mark] [--diff]` | Lists specs, ADRs and data models whose code changed. `--mark` sets `needs-review`. `--diff` shows, for each stale doc, the changed lines of its anchored files since the commit it was last confirmed on, cut to 60 lines per file. |
+| `canon stale [--mark] [--diff] [--all]` | Lists, for the project mapped to the current repo (`--all`: every project; outside a mapped repo: every project), specs, ADRs and data models whose code changed. `--mark` sets `needs-review`. `--diff` shows, for each stale doc, the changed lines of its anchored files since the commit it was last confirmed on, cut to 60 lines per file. |
 | `canon verify <doc-id>` | Confirms a doc matches the code, re-hashes the anchors and records the branch and commit. For a spec it also looks at the test links of its done behaviors: it refuses when a linked test file is gone, and warns when a test name no longer appears in its file. This is a text check; it does not run the tests. |
 | `canon confirm <spec-id> <B#>` | Marks a behavior done by hand, for behaviors with no automated test, and records `(manual: date)`. The hook asks you before it runs, even when `ratify` is `auto`. |
 | `canon status [project]` | Behavior progress per spec. |
@@ -52,7 +52,8 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 | Command | What it does |
 |---|---|
 | `canon query <text> [--project P] [--type T] [--status S] [--limit N]` | Full-text search with ranked, one-line results. |
-| `canon query --governs <path>` | Specs that govern a code file. |
+| `canon note <spec-id> --section <name> "text"` | Adds one bullet to a spec's Implementation Decisions or Testing Decisions. Writes nothing if the edit would add a validation finding. |
+| `canon query --governs <path> [--all]` | Specs that govern a code file, in the project mapped to the current repo (`--all`: every project). |
 | `canon query --deps <id>` / `--dependents <id>` | What a doc builds on, and what builds on it. |
 | `canon query --open [--project P]` | Unfinished behaviors. |
 | `canon query --active <project> [--type T]` | One line per current doc. |

@@ -9,6 +9,7 @@ import { withLock, writeAtomic } from "../src/fsx.mjs";
 import { scrubDeep, scrubSecrets } from "../src/scrub.mjs";
 import { buildDigest, saveDigest } from "../src/digest.mjs";
 import { addAnchors, findStale, init, mapProject, newDoc, verifySpec } from "../src/ops.mjs";
+import { activeSpecText } from "./helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "canon-"));
@@ -96,7 +97,7 @@ test("verify records branch@commit and stale says when the branch changed", () =
   init(vault, { git: false });
   mapProject(vault, "demo", repo);
   const s = newDoc(vault, { type: "spec", project: "demo", slug: "x" });
-  fs.writeFileSync(s.file, fs.readFileSync(s.file, "utf8").replace("status: draft", "status: active"));
+  fs.writeFileSync(s.file, activeSpecText(fs.readFileSync(s.file, "utf8")));
   addAnchors(vault, s.id, ["src/a.php"]);
   assert.match(fs.readFileSync(s.file, "utf8"), /verified_at: main@[0-9a-f]+/);
 

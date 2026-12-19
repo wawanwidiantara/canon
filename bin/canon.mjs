@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { approve, complete, enforce, supersede } from "../src/ops.mjs";
-import { addAnchors, confirmBehavior, findStale, init, mapProject, markStale, newDoc, setTask, staleDiff, verifySpec } from "../src/ops.mjs";
+import { addAnchors, confirmBehavior, findStale, init, mapProject, markStale, newDoc, noteSpec, setTask, staleDiff, verifySpec } from "../src/ops.mjs";
 import { validate } from "../src/validate.mjs";
 import { findVault, listDocs, loadConfig } from "../src/vault.mjs";
 import { resolveProject, writeSkip } from "../src/context.mjs";
@@ -11,7 +11,7 @@ import { doctor, formatDoctor } from "../src/doctor.mjs";
 import { apply as cgApply, describe as cgDescribe, inspect as cgInspect, plan as cgPlan } from "../src/codegraph.mjs";
 import { checkFiles, formatResults, planChecks, runChecks } from "../src/check.mjs";
 import { changedFiles, detectTools, filterSurvivors, plansFor, runMutation } from "../src/mutation.mjs";
-import { parseBehaviors } from "../src/markdown.mjs";
+import { behaviorCounts, formatCounts, parseBehaviors } from "../src/markdown.mjs";
 
 const USAGE = `canon <command>
   init [dir] [--no-git]                    create a vault: config, README, .gitignore and a git repo
@@ -23,7 +23,8 @@ const USAGE = `canon <command>
   task <spec-id> <B#> <todo|doing|done> [--test path::name] [--reopen]
   confirm <spec-id> <B#>                   mark a behavior done by hand (no test); the hook asks you first
   anchor <doc-id> <path...>                record code files a spec, adr or data-model claims about
-  stale [--mark] [--diff]                  list specs whose code changed; --mark sets needs-review; --diff shows what changed since each was confirmed
+  note <spec-id> --section <name> "text"   add one bullet to Implementation Decisions or Testing Decisions; refused if it breaks validation
+  stale [--mark] [--diff] [--all]          list specs whose code changed (this repo's project; --all for every project); --mark sets needs-review; --diff shows what changed since each was confirmed
   verify <doc-id>...                        confirm the doc matches code, re-hash anchors
   status [project]                         behavior progress per spec
   mutate [--base B] [--run]                mutation tool for this repo scoped to changed files; --run executes, prints survivors only
@@ -31,7 +32,7 @@ const USAGE = `canon <command>
   retro [project] [--done]                 report on session digests since the last retro; --done marks it reviewed
   index                                    rebuild the search index (queries do this automatically when docs change)
   query [text] [--project P] [--type T] [--status S] [--limit N]   full-text search
-  query --governs <path>                   specs that govern a code path
+  query --governs <path> [--all]          specs that govern a code path (this repo's project; --all for every project)
   query --deps <id> | --dependents <id>    what a doc builds on / what builds on it
   query --open [--project P]               unfinished behaviors
   query --active <project> [--type T]      one line per active doc
@@ -124,11 +125,17 @@ async function main(argv) {
     case "confirm":
       confirmBehavior(findVault(), pos[0], pos[1]);
       return console.log(`${pos[1]} confirmed by hand`);
+    case "note": {
+      if (pos.length < 2 || typeof f.section !== "string") throw new Error('usage: canon note <spec-id> --section "Implementation Decisions" "text"');
+      return console.log(noteSpec(findVault(), pos[0], f.section, pos.slice(1).join(" ")));
+    }
     case "anchor":
       addAnchors(findVault(), pos[0], pos.slice(1));
       return console.log("anchored");
     case "stale": {
-      const stale = f.mark ? markStale(findVault()) : findStale(findVault());
+      const vault = findVault();
+      const scope = f.all ? null : resolveProject(vault, process.cwd());
+      const stale = f.mark ? markStale(vault, scope) : findStale(vault, scope);
       if (!stale.length) return console.log("no stale docs");
       for (const s of stale) {
         for (const p of s.problems) console.log(`${s.id}: ${p.kind} ${p.anchor}`);
@@ -183,14 +190,13 @@ async function main(argv) {
     case "index":
     case "query":
     case "show": {
-      process.removeAllListeners("warning"); // node:sqlite prints an experimental notice
       const ix = await import("../src/index.mjs");
       const vault = findVault();
       const out = (lines) => console.log(lines.length ? lines.join("\n") : "no results");
       if (cmd === "index") return console.log(`indexed ${ix.buildIndex(vault)} docs`);
       if (cmd === "show") return console.log(ix.show(vault, pos[0], typeof f.section === "string" ? f.section : undefined));
       const project = typeof f.project === "string" ? f.project : undefined;
-      if (typeof f.governs === "string") return out(ix.governs(vault, f.governs));
+      if (typeof f.governs === "string") return out(ix.governs(vault, f.governs, f.all ? null : resolveProject(vault, process.cwd())));
       if (typeof f.deps === "string") return out(ix.dependencies(vault, f.deps));
       if (typeof f.dependents === "string") return out(ix.dependents(vault, f.dependents));
       if (f.open) return out(ix.openBehaviors(vault, project));
@@ -371,8 +377,7 @@ async function main(argv) {
       for (const d of listDocs(findVault())) {
         if (d.data?.type !== "spec" || (pos[0] && d.data.project !== pos[0])) continue;
         const { items } = parseBehaviors(d.body);
-        const done = items.filter((b) => b.state === "done").length;
-        console.log(`${d.data.id} [${d.data.status}] ${done}/${items.length}`);
+        console.log(`${d.data.id} [${d.data.status}] ${formatCounts(behaviorCounts(items))}`);
       }
       return;
     }

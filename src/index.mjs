@@ -3,9 +3,15 @@
 // newer than it, so it can never go stale.
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import "./quiet.mjs";
 import { getSection, parseBehaviors, stripComments } from "./markdown.mjs";
 import { listDocs } from "./vault.mjs";
+
+// Loaded on first use, after quiet.mjs has run: a static import fires the SQLite notice while modules link.
+const DatabaseSync = function (...a) {
+  return new (createRequire(import.meta.url)("node:sqlite").DatabaseSync)(...a);
+};
 
 const WIKILINK_RE = /\[\[([^\]|#]+)/g;
 const SUMMARY_SECTIONS = ["Goal", "Summary", "Question", "Context", "Objective", "Scope", "Mistake", "Rule"];
@@ -133,18 +139,18 @@ export function search(vault, text, { project, type, status, limit = 8 } = {}) {
 }
 
 // Docs that anchor this path (suffix match, so `src/a.php` finds `app/src/a.php`).
-export function governingDocs(vault, p) {
+export function governingDocs(vault, p, project = null) {
   const db = openIndex(vault);
   try {
     return db
-      .prepare("SELECT d.* FROM anchors a JOIN docs d ON d.id = a.doc_id WHERE a.path = ? OR a.path LIKE ? OR ? LIKE '%' || a.path ORDER BY d.id")
-      .all(p, `%/${p}`, p);
+      .prepare(`SELECT d.* FROM anchors a JOIN docs d ON d.id = a.doc_id WHERE (a.path = ? OR a.path LIKE ? OR ? LIKE '%' || a.path)${project ? " AND d.project = ?" : ""} ORDER BY d.id`)
+      .all(p, `%/${p}`, p, ...(project ? [project] : []));
   } finally {
     db.close();
   }
 }
 
-export const governs = (vault, p) => governingDocs(vault, p).map(fmt);
+export const governs = (vault, p, project = null) => governingDocs(vault, p, project).map(fmt);
 
 export function dependencies(vault, id) {
   const db = openIndex(vault);

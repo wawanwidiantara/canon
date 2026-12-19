@@ -51,11 +51,11 @@ test("the validator accepts a manual confirmation and rejects a bare done", () =
 test("a manual confirmation completes a spec and the brief counts it", () => {
   const { vault, id } = specWith();
   confirmBehavior(vault, id, "B1");
-  assert.match(sessionBrief(vault, "demo"), /1\/2 done \(1 by hand\)/);
-  assert.match(sessionBrief(vault, "demo"), /B2 \[todo\]/);
+  assert.match(sessionBrief(vault, "demo"), /1 done, 0 doing, 1 todo \(1 done by hand\)/);
+  assert.doesNotMatch(sessionBrief(vault, "demo"), /B2 \[todo\]/);
   assert.ok(!completionProblems(vault, id).some((p) => p.includes("B1")));
   setTask(vault, id, "B2", "done", "test/a.test.mjs::t");
-  assert.match(sessionBrief(vault, "demo"), /2\/2 done \(1 by hand\)/);
+  assert.match(sessionBrief(vault, "demo"), /2 done, 0 doing, 0 todo \(1 done by hand\)/);
 });
 
 test("the hook always asks before confirm", () => {

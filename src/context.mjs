@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseBehaviors } from "./markdown.mjs";
+import { behaviorCounts, formatCounts, parseBehaviors } from "./markdown.mjs";
 import { UNFINISHED } from "./schema.mjs";
 import { validate } from "./validate.mjs";
 import { deviceVault, listDocs, loadConfig, loadLocal, lockVault, saveLocal } from "./vault.mjs";
@@ -77,12 +77,14 @@ export function openWork(vault, project) {
     if (d.data?.type !== "spec" || !inProject(d, project)) continue;
     if (!UNFINISHED.includes(d.data.status)) continue;
     const { items } = parseBehaviors(d.body);
+    const counts = behaviorCounts(items);
     out.push({
       id: d.data.id,
       status: d.data.status,
-      done: items.filter((b) => b.state === "done").length,
+      done: counts.done,
       total: items.length,
-      byHand: items.filter((b) => b.state === "done" && b.manual).length,
+      byHand: counts.doneByHand,
+      counts,
       open: items.filter((b) => b.state !== "done").map((b) => `${b.id} [${b.state}] ${b.text}`),
     });
   }
@@ -157,9 +159,9 @@ export function sessionBrief(vault, project, { pull = null } = {}) {
   if (work.length) {
     lines.push("Open specs:");
     for (const w of work) {
-      lines.push(`- ${w.id} [${w.status}] ${w.done}/${w.total} done${w.byHand ? ` (${w.byHand} by hand)` : ""}`);
-      for (const o of w.open.slice(0, 5)) lines.push(`  - ${o}`);
+      lines.push(`- ${w.id} [${w.status}] ${formatCounts(w.counts)}`);
     }
+    lines.push("Read a spec's open behaviors with `canon show <id> --section Behaviors`.");
   } else lines.push("No open specs.");
   if (stale.length) {
     const names = stale.slice(0, 3).map((s) => s.id).join(", ");
@@ -285,10 +287,11 @@ export function stopReasons(vault, project, { since = null, baseCode = null, bas
     if (failed.length) reasons.push(`Quality checks failed on the changed files. Fix them:\n${formatResults(failed)}`);
   }
   // The repo's own gate (canon.gate.json): its fast commands must pass before the turn ends.
-  if (repo && code && code !== baseCode && loadConfig(vault).projects?.[project]?.gate?.onStop !== false) {
+  if (repo && code && code !== baseCode && gateKey(repo, code) !== lastGateKey(repo) && loadConfig(vault).projects?.[project]?.gate?.onStop !== false) {
     try {
       const gate = loadGate(repo);
       if (gate?.fast.length) {
+        saveGateKey(repo, gateKey(repo, code));
         const results = runGate(repo, "fast", { budgetMs: 90000 });
         if (results.some((r) => !r.ok)) reasons.push(`The fast gate failed. Fix it, then run \`canon gate fast\`:\n${formatGate("fast", results)}`);
       }
@@ -298,6 +301,21 @@ export function stopReasons(vault, project, { since = null, baseCode = null, bas
   }
   return reasons;
 }
+
+// The code fingerprint the fast gate last ran on, so an unchanged turn does not run it again.
+// The key includes the gate file itself, so editing the gate reruns it on unchanged code.
+const gateKey = (repo, code) => {
+  const f = path.join(repo, "canon.gate.json");
+  return `${code}:${fs.existsSync(f) ? crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex").slice(0, 12) : ""}`;
+};
+const lastGateKey = (repo) => {
+  try {
+    return fs.readFileSync(tmpFile("gate", repo), "utf8");
+  } catch {
+    return null;
+  }
+};
+const saveGateKey = (repo, key) => fs.writeFileSync(tmpFile("gate", repo), key);
 
 // Block each distinct reason set once per session; a repeat means the model
 // disagrees or cannot fix it, so let the turn end instead of looping.
