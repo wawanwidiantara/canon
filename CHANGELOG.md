@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21
+
+- **Prototype links.** A spec or context doc can carry `prototypes:` in its frontmatter: any http(s) URL (Claude artifact, Figma, a staging build) or a repo path, with an optional note. `canon link <spec-id> prototype <url-or-path> [--note ...]` adds one; a repo path must be tracked by git so every device can get it, and absolute, `~` and `..` paths are refused. `canon link <spec-id> none "reason"` records why a screen has no prototype. A spec created with `canon new spec ... --ui` (`ui: true`) cannot be approved with neither. `canon show` lists the links first and marks a repo file that is not on this device; `canon query --prototypes` lists them for the mapped project (`--all` or `--project` widens). Frontmatter lists now keep commas and quotes inside quoted items.
+
 ## 0.1.20
 
 - **Search defaults to the project too.** `canon query <words>`, `canon query --type/--status` and `canon query --open` search the project mapped to the current repo; `--all` searches every project, `--project <slug>` picks another one, and outside a mapped repo nothing changes. In a replay of 46 real searches, 29% of hits came from other projects and the top hit did (24% of searches). See canon-discovery-016-query-default-scope.
