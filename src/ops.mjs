@@ -10,6 +10,7 @@ import { AGENTS } from "./gate.mjs";
 import { validate } from "./validate.mjs";
 import { anchorFor, checkAnchors, describeProblems, inWorktree, repoFor } from "./anchors.mjs";
 import { findDoc, listDocs, loadConfig, lockVault, saveConfig } from "./vault.mjs";
+import { isUrl, shapeProblem, splitEntry } from "./prototypes.mjs";
 import { gitCommonDir, normalizeRemote, originOf } from "./remote.mjs";
 
 const titleCase = (slug) => slug.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -78,9 +79,10 @@ export function mapProject(vault, slug, repo, { remote } = {}) {
 }
 
 // Creates a doc from the schema. Returns { id, file }.
-export function newDoc(vault, { type, project, slug, title, depends = [], stack = [] }) {
+export function newDoc(vault, { type, project, slug, title, depends = [], stack = [], ui = false }) {
   const def = TYPES[type];
   if (!def) throw new Error(`unknown type '${type}'`);
+  if (ui && type !== "spec") throw new Error("--ui is only for specs");
   if (!SLUG_RE.test(slug)) throw new Error(`slug must be kebab-case, got '${slug}'`);
   if (!SLUG_RE.test(project)) throw new Error(`project must be kebab-case, got '${project}'`);
   if (project === "global" && isReservedName(slug)) throw new Error(`'${slug}' is a reserved file name on Windows`);
@@ -108,6 +110,7 @@ export function newDoc(vault, { type, project, slug, title, depends = [], stack 
       depends_on: depends.map((d) => `[[${d}]]`),
     };
     if (type === "spec") data.anchors = [];
+    if (ui) data.ui = "true";
     if (type === "phase") data.owns = [];
     if (type === "lesson") data.enforced = "false";
 
@@ -313,6 +316,40 @@ function verifySpecLocked(vault, specId) {
   return { warnings: links.warnings };
 }
 
+
+// Adds a prototype link to a spec or context doc (`kind` prototype), or records why a spec has none (`kind` none).
+// A repo path must be tracked by git so every device can get the file; that check runs here, once.
+export function linkDoc(vault, id, kind, target, note = "") {
+  return lockVault(vault, `doc-${id}`, () => {
+    const doc = mustDoc(vault, id);
+    if (kind === "none") {
+      if (doc.data.type !== "spec") throw new Error("a reason for no prototype is only for specs");
+      const reason = String(target ?? "").trim();
+      if (!reason) throw new Error("none needs a reason, for example: canon link <id> none \"follows the Opex screens\"");
+      write(doc, { ...doc.data, no_prototype: reason }, doc.body);
+      return `no_prototype: ${reason}`;
+    }
+    if (kind !== "prototype") throw new Error(`link kind is prototype or none, not "${kind}"`);
+    if (!["spec", "context"].includes(doc.data.type)) throw new Error("prototype links are only for specs and context docs");
+    const bad = shapeProblem(target);
+    if (bad) throw new Error(`"${target}" ${bad}`);
+    if (!isUrl(target)) {
+      const repo = repoFor(loadConfig(vault), doc.data.project);
+      if (!repo) throw new Error(`project '${doc.data.project}' has no repo mapped on this device, so ${target} cannot be checked`);
+      try {
+        execFileSync("git", ["-C", repo, "ls-files", "--error-unmatch", "--", target], { stdio: "ignore" });
+      } catch {
+        throw new Error(`${target} is not tracked by git in ${repo}; commit it first so other devices get it, or use a URL`);
+      }
+    }
+    const list = Array.isArray(doc.data.prototypes) ? doc.data.prototypes : [];
+    if (list.some((e) => splitEntry(e).target === target)) return list.join("\n");
+    const entry = note ? `${target} ${String(note).replace(/\s+/g, " ").trim()}` : target;
+    const next = [...list, entry];
+    write(doc, { ...doc.data, prototypes: next }, doc.body);
+    return next.join("\n");
+  });
+}
 
 // Sections `canon note` may append to.
 export const NOTE_SECTIONS = ["Implementation Decisions", "Testing Decisions"];

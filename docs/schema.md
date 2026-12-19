@@ -62,3 +62,7 @@ This catches code that moved under a spec. It cannot catch prose that was alread
 ## Devices
 
 The vault is its own git repo. `canon.config.json` is shared; repo paths are per device in `.canon/local.json`. A project's repo is identified by its normalized git remote (`github.com/owner/repo`; ssh host aliases are folded), so the same project is found on any device. Anchor hashes fold CRLF to LF, so a Windows and a Linux checkout agree.
+
+## Prototype links
+
+Specs and context docs may carry `prototypes: ["https://x.example/p Figma, approved 2026-12-07", "design/list.png"]` in frontmatter: each entry is one target, an http(s) URL or a path relative to the repo, then an optional note. Any design tool works; canon never opens a link. A path must be tracked by git in the repo (checked once, by `canon link`), so every device can get the file. A spec with `ui: true` (set by `canon new spec ... --ui`) cannot be approved without `prototypes:` or `no_prototype: "reason"`. The word `prototype` also names a code fence for decision snippets in spec prose; the two are unrelated.

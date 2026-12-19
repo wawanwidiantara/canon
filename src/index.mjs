@@ -6,7 +6,9 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import "./quiet.mjs";
 import { getSection, parseBehaviors, stripComments } from "./markdown.mjs";
-import { listDocs } from "./vault.mjs";
+import { listDocs, loadConfig } from "./vault.mjs";
+import { repoFor } from "./anchors.mjs";
+import { isUrl, splitEntry } from "./prototypes.mjs";
 
 // Loaded on first use, after quiet.mjs has run: a static import fires the SQLite notice while modules link.
 const DatabaseSync = function (...a) {
@@ -216,10 +218,38 @@ export function listFiltered(vault, { project, type, status } = {}) {
 }
 
 // Print a whole doc or just one section (saves tokens vs reading the file).
+// Where each link stands on this device: a repo path whose file is not here is marked, never an error.
+function prototypeLines(vault, doc) {
+  const list = Array.isArray(doc.data?.prototypes) ? doc.data.prototypes : [];
+  const repo = list.length ? repoFor(loadConfig(vault), doc.data.project) : null;
+  return list.map((e) => {
+    const { target, note } = splitEntry(e);
+    const here = isUrl(target) || (repo && fs.existsSync(path.join(repo, target)));
+    return `${target}${note ? ` (${note})` : ""}${here ? "" : " (not on this device)"}`;
+  });
+}
+
+function prototypeHeader(vault, doc) {
+  const lines = prototypeLines(vault, doc);
+  if (!lines.length) return "";
+  return `Prototypes:\n${lines.map((l) => `- ${l}`).join("\n")}\n\n`;
+}
+
+// One line per link, for the docs of a project (or of every project when none is given).
+export function prototypes(vault, project) {
+  const out = [];
+  for (const d of listDocs(vault)) {
+    if (!d.data?.id || (project && d.data.project !== project)) continue;
+    for (const l of prototypeLines(vault, d)) out.push(`${d.data.id} ${l}`);
+    if (d.data.no_prototype) out.push(`${d.data.id} no prototype: ${d.data.no_prototype}`);
+  }
+  return out;
+}
+
 export function show(vault, id, section) {
   const doc = listDocs(vault).find((d) => d.data?.id === id);
   if (!doc) throw new Error(`no doc with id '${id}'`);
-  if (!section) return doc.text;
+  if (!section) return prototypeHeader(vault, doc) + doc.text;
   const sec = getSection(doc.body, section);
   if (sec === null) throw new Error(`${id} has no section '## ${section}'`);
   return `## ${section}\n${sec.trim()}`;

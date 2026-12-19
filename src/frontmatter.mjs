@@ -1,6 +1,53 @@
 // Flat YAML-subset frontmatter: `key: value` and `key: [a, b]`. No nesting.
 const RE = /^---\n([\s\S]*?)\n---\n?/;
 
+// A " #" starts a comment only outside quotes.
+function commentAt(value) {
+  let quote = null;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === " " && value[i + 1] === "#") return i;
+  }
+  return -1;
+}
+
+// Splits `a, "b, c", d` at the commas outside quotes. A quoted item is read as JSON, so commas and quotes survive.
+function splitItems(inner) {
+  const items = [];
+  let cur = "";
+  let quote = null;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote) {
+      cur += ch;
+      if (ch === "\\" && quote === '"') cur += inner[++i] ?? "";
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === ",") {
+      items.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  items.push(cur);
+  return items.map((raw) => {
+    const v = raw.trim();
+    if (v.startsWith('"') && v.endsWith('"') && v.length > 1) {
+      try {
+        return JSON.parse(v);
+      } catch {
+        // not valid JSON: fall through to the plain strip
+      }
+    }
+    return v.replace(/^["']|["']$/g, "");
+  });
+}
+
 export function parse(text) {
   text = text.replace(/\r\n?/g, "\n");
   const m = RE.exec(text);
@@ -13,11 +60,11 @@ export function parse(text) {
     if (idx === -1) continue;
     const key = line.slice(0, idx).trim();
     let value = line.slice(idx + 1).trim();
-    const c = value.indexOf(" #");
+    const c = commentAt(value);
     if (c !== -1) value = value.slice(0, c).trim();
     if (value.startsWith("[") && value.endsWith("]")) {
       const inner = value.slice(1, -1).trim();
-      data[key] = inner ? inner.split(",").map((v) => v.trim().replace(/^["']|["']$/g, "")) : [];
+      data[key] = inner ? splitItems(inner) : [];
     } else {
       data[key] = value.replace(/^["']|["']$/g, "");
     }

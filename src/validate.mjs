@@ -3,6 +3,7 @@ import { DELIVERED, NOT_YET_CANON, NO_CODE_SECTIONS, STATUS, TYPES, TYPE_NAMES }
 import { getSection, isBlank, parseBehaviors, stripComments, stripFences } from "./markdown.mjs";
 import { listDocs, projectFromPath } from "./vault.mjs";
 import { parseAnchor } from "./anchors.mjs";
+import { shapeProblem, splitEntry } from "./prototypes.mjs";
 import { checkOwns } from "./packets.mjs";
 import { SCHEMA_VERSION } from "./schema.mjs";
 import { loadConfig } from "./vault.mjs";
@@ -66,6 +67,7 @@ export function validate(vault) {
     if (data.status === "superseded" && !data.superseded_by) at("superseded doc needs 'superseded_by'");
     if (data.superseded_by && !byId.has(data.superseded_by)) at(`superseded_by '${data.superseded_by}' does not resolve`);
 
+    checkPrototypes(data, at);
     if (data.type === "spec") checkSpec(data, body, at);
     checkAnchorList(data, at);
     if (data.type === "phase") {
@@ -137,5 +139,32 @@ function checkPhase(body, byId, at) {
     }
     const spec = byId.get(m[1]);
     if (spec && spec.data?.type !== "spec") at(`[[${m[1]}]] is not a spec`);
+  }
+}
+
+// `prototypes:` (specs and context docs), `no_prototype:` and `ui:` (specs). A delivered `ui: true` spec
+// needs a link or a reason, so `canon approve` refuses one that has neither.
+const PROTOTYPE_TYPES = ["spec", "context"];
+function checkPrototypes(data, at) {
+  if ("prototypes" in data) {
+    if (!PROTOTYPE_TYPES.includes(data.type)) at("prototypes is only for specs and context docs");
+    else if (!Array.isArray(data.prototypes)) at("prototypes must be a list");
+    else {
+      for (const e of data.prototypes) {
+        const bad = shapeProblem(splitEntry(e).target);
+        if (bad) at(`prototypes entry "${splitEntry(e).target}" ${bad}`);
+      }
+    }
+  }
+  if ("no_prototype" in data) {
+    if (data.type !== "spec") at("no_prototype is only for specs");
+    else if (!String(data.no_prototype).trim()) at("no_prototype needs a reason");
+  }
+  if ("ui" in data) {
+    if (data.type !== "spec") at("ui is only for specs");
+    else if (!["true", "false"].includes(String(data.ui))) at("ui must be true or false");
+  }
+  if (data.type === "spec" && String(data.ui) === "true" && DELIVERED.includes(data.status) && !(Array.isArray(data.prototypes) && data.prototypes.length) && !String(data.no_prototype ?? "").trim()) {
+    at("a ui spec needs `prototypes:` (run `canon link <id> prototype <url-or-path>`) or `no_prototype:` (run `canon link <id> none \"reason\"`) before it is approved");
   }
 }

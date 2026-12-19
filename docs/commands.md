@@ -52,9 +52,11 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 | Command | What it does |
 |---|---|
 | `canon query <text> [--project P or --all] [--type T] [--status S] [--limit N]` | Full-text search of the project mapped to the current repo (`--all`: every project; outside a mapped repo: every project). with ranked, one-line results. |
+| `canon link <spec-id> prototype <url-or-path> [--note "text"]` | Adds a prototype link to a spec or context doc: any http(s) URL, or a path inside the repo that git tracks. `canon link <spec-id> none "reason"` records why a screen spec has none. |
 | `canon note <spec-id> --section <name> "text"` | Adds one bullet to a spec's Implementation Decisions or Testing Decisions. Writes nothing if the edit would add a validation finding. |
 | `canon query --governs <path> [--all]` | Specs that govern a code file, in the project mapped to the current repo (`--all`: every project). |
 | `canon query --deps <id>` / `--dependents <id>` | What a doc builds on, and what builds on it. |
+| `canon query --prototypes [--project P or --all]` | The prototype links of the mapped project's docs. |
 | `canon query --open [--project P or --all]` | Unfinished behaviors. |
 | `canon query --active <project> [--type T]` | One line per current doc. |
 | `canon show <id> [--section S]` | Prints a doc or a single section. |
