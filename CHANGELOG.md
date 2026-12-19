@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.20
+
+- **Search defaults to the project too.** `canon query <words>`, `canon query --type/--status` and `canon query --open` search the project mapped to the current repo; `--all` searches every project, `--project <slug>` picks another one, and outside a mapped repo nothing changes. In a replay of 46 real searches, 29% of hits came from other projects and the top hit did (24% of searches). See canon-discovery-016-query-default-scope.
+
 ## 0.1.19
 
 - **Quieter, project-scoped commands, from the spendiq feedback.** `canon stale` and `canon query --governs` now show the project mapped to the current repo; `--all` shows every project, and outside a mapped repo nothing changes. The SQLite experimental warning no longer prints; other warnings still do. The session-start brief lists each unfinished spec on one counts line instead of every open behavior (spendiq: 14.5 KB down to 3.1 KB); read behaviors with `canon show <id> --section Behaviors`.
