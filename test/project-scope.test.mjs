@@ -127,3 +127,35 @@ test("B6: the fast gate runs once per code change, passed or failed, never on an
   turn();
   assert.equal(runs(), 2, "a failed run is not repeated until the code changes");
 });
+
+function twoProjectsWithText() {
+  const ctx = twoProjects();
+  for (const slug of ["alpha", "beta"]) {
+    const f = ctx.specs[slug].file;
+    fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/## Goal\n\n<!--.*?-->/s, "## Goal\n\nThe zebra report is shown.").replace(/## Behaviors\n\n<!--.*?-->/s, "## Behaviors\n\n- [ ] B1: the zebra page opens"));
+  }
+  return ctx;
+}
+
+test("B7: text search and listings default to the mapped project, --all and --project widen", () => {
+  const { vault, specs, repos } = twoProjectsWithText();
+  const own = run(vault, repos.alpha, ["query", "zebra"]).stdout;
+  assert.ok(own.includes(specs.alpha.id) && !own.includes(specs.beta.id), own);
+  const all = run(vault, repos.alpha, ["query", "zebra", "--all"]).stdout;
+  assert.ok(all.includes(specs.alpha.id) && all.includes(specs.beta.id), all);
+  const other = run(vault, repos.alpha, ["query", "zebra", "--project", "beta"]).stdout;
+  assert.ok(other.includes(specs.beta.id) && !other.includes(specs.alpha.id), other);
+  const listed = run(vault, repos.alpha, ["query", "--type", "spec"]).stdout;
+  assert.ok(listed.includes(specs.alpha.id) && !listed.includes(specs.beta.id), listed);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "canon-out-"));
+  const none = run(vault, outside, ["query", "zebra"]).stdout;
+  assert.ok(none.includes(specs.alpha.id) && none.includes(specs.beta.id), none);
+});
+
+test("B8: --open defaults to the mapped project, --all widens", () => {
+  const { vault, specs, repos } = twoProjectsWithText();
+  const own = run(vault, repos.alpha, ["query", "--open"]).stdout;
+  assert.ok(own.includes("zebra") && !own.includes(specs.beta.id), own);
+  const all = run(vault, repos.alpha, ["query", "--open", "--all"]).stdout;
+  assert.ok(all.includes(specs.alpha.id) && all.includes(specs.beta.id), all);
+});

@@ -51,11 +51,11 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 
 | Command | What it does |
 |---|---|
-| `canon query <text> [--project P] [--type T] [--status S] [--limit N]` | Full-text search with ranked, one-line results. |
+| `canon query <text> [--project P or --all] [--type T] [--status S] [--limit N]` | Full-text search of the project mapped to the current repo (`--all`: every project; outside a mapped repo: every project). with ranked, one-line results. |
 | `canon note <spec-id> --section <name> "text"` | Adds one bullet to a spec's Implementation Decisions or Testing Decisions. Writes nothing if the edit would add a validation finding. |
 | `canon query --governs <path> [--all]` | Specs that govern a code file, in the project mapped to the current repo (`--all`: every project). |
 | `canon query --deps <id>` / `--dependents <id>` | What a doc builds on, and what builds on it. |
-| `canon query --open [--project P]` | Unfinished behaviors. |
+| `canon query --open [--project P or --all]` | Unfinished behaviors. |
 | `canon query --active <project> [--type T]` | One line per current doc. |
 | `canon show <id> [--section S]` | Prints a doc or a single section. |
 | `canon index` | Rebuilds the search index. Queries do this on their own when docs change. |

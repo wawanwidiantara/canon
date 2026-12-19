@@ -31,10 +31,10 @@ const USAGE = `canon <command>
   digest <transcript.jsonl> [--project P]  summarize a session (saved to the vault if --project given)
   retro [project] [--done]                 report on session digests since the last retro; --done marks it reviewed
   index                                    rebuild the search index (queries do this automatically when docs change)
-  query [text] [--project P] [--type T] [--status S] [--limit N]   full-text search
+  query [text] [--project P | --all] [--type T] [--status S] [--limit N]   full-text search (this repo's project by default; --all for every project)
   query --governs <path> [--all]          specs that govern a code path (this repo's project; --all for every project)
   query --deps <id> | --dependents <id>    what a doc builds on / what builds on it
-  query --open [--project P]               unfinished behaviors
+  query --open [--project P | --all]       unfinished behaviors (this repo's project by default)
   query --active <project> [--type T]      one line per active doc
   show <id> [--section S]                  print a doc or a single section
   check [--run] [--fast] [--base B]        quality checks on changed files (lint, types, dead code, duplication, security); --run executes, capped output
@@ -59,6 +59,9 @@ Vault: nearest canon.config.json above cwd, or $CANON_VAULT.`;
 const NO_TOOL =
   "no mutation tool detected. Built in: Pest, Infection, StrykerJS, dart_mutant, cargo-mutants, mutmut, PIT, Stryker.NET, go-mutesting. Any other stack: set projects.<slug>.mutation = {cmd, args} in canon.config.json ({files} expands to changed files).";
 
+// Flags that never take a value, so the word after them stays a positional argument.
+const BOOLEAN_FLAGS = new Set(["all"]);
+
 function flags(args) {
   const pos = [];
   const f = {};
@@ -66,7 +69,7 @@ function flags(args) {
     if (args[i].startsWith("--")) {
       const k = args[i].slice(2);
       const next = args[i + 1];
-      if (next === undefined || next.startsWith("--")) f[k] = true;
+      if (BOOLEAN_FLAGS.has(k) || next === undefined || next.startsWith("--")) f[k] = true;
       else {
         f[k] = next;
         i++;
@@ -195,15 +198,15 @@ async function main(argv) {
       const out = (lines) => console.log(lines.length ? lines.join("\n") : "no results");
       if (cmd === "index") return console.log(`indexed ${ix.buildIndex(vault)} docs`);
       if (cmd === "show") return console.log(ix.show(vault, pos[0], typeof f.section === "string" ? f.section : undefined));
-      const project = typeof f.project === "string" ? f.project : undefined;
-      if (typeof f.governs === "string") return out(ix.governs(vault, f.governs, f.all ? null : resolveProject(vault, process.cwd())));
+      const project = typeof f.project === "string" ? f.project : f.all ? undefined : resolveProject(vault, process.cwd()) ?? undefined;
+      if (typeof f.governs === "string") return out(ix.governs(vault, f.governs, project ?? null));
       if (typeof f.deps === "string") return out(ix.dependencies(vault, f.deps));
       if (typeof f.dependents === "string") return out(ix.dependents(vault, f.dependents));
       if (f.open) return out(ix.openBehaviors(vault, project));
       if (typeof f.active === "string") return out(ix.listActive(vault, f.active, typeof f.type === "string" ? f.type : undefined));
       const type = typeof f.type === "string" ? f.type : undefined;
       const status = typeof f.status === "string" ? f.status : undefined;
-      if (!pos.length && (project || type || status)) return out(ix.listFiltered(vault, { project, type, status }));
+      if (!pos.length && (f.project || type || status)) return out(ix.listFiltered(vault, { project, type, status }));
       if (!pos.length) throw new Error("query needs text, --project/--type/--status, or one of --governs --deps --dependents --open --active");
       return out(ix.search(vault, pos.join(" "), { project, type: typeof f.type === "string" ? f.type : undefined, status: typeof f.status === "string" ? f.status : undefined, limit: Number(f.limit) || 8 }));
     }
