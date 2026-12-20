@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.22
+
+- **The Stop hook waits while herdr workers run.** While another herdr terminal is working in the repo or one of its worktrees, the hook skips the stale-spec, changed-code and fast-gate checks and runs them at the next stop with none working. Doc validation still blocks. `projects.<slug>.stop.waitForWorkers = false` turns it off; without `hc` nothing changes. See canon-spec-027.
+- **Retro digests stay fresh and clean.** `canon retro` rebuilds the digest of any transcript of the project that is new or was saved by older rules, and the session start does the same for about 5 seconds, so long sessions no longer go missing. Stored `Stop hook` and compaction text no longer counts as corrections, which stops the retro-due line firing early. See canon-spec-028.
+- **`canon verify --check` and `--strict`, and batch `canon confirm`.** `verify --check [id...]` is read-only, covers every active spec of the project when given no ids, and exits 1 on a missing test file or name or on validation findings, so a gate can use it. `verify --strict` refuses a test-name mismatch. `canon confirm <spec-id> B7 B8` confirms several behaviors, all or none, with one prompt. See canon-spec-029.
+
 ## 0.1.21
 
 - **Prototype links.** A spec or context doc can carry `prototypes:` in its frontmatter: any http(s) URL (Claude artifact, Figma, a staging build) or a repo path, with an optional note. `canon link <spec-id> prototype <url-or-path> [--note ...]` adds one; a repo path must be tracked by git so every device can get it, and absolute, `~` and `..` paths are refused. `canon link <spec-id> none "reason"` records why a screen has no prototype. A spec created with `canon new spec ... --ui` (`ui: true`) cannot be approved with neither. `canon show` lists the links first and marks a repo file that is not on this device; `canon query --prototypes` lists them for the mapped project (`--all` or `--project` widens). Frontmatter lists now keep commas and quotes inside quoted items.
