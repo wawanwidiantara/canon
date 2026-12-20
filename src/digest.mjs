@@ -14,6 +14,13 @@ const COMPACTION_SUMMARY_RE = /^This session is being continued from a previous 
 // A blocking Stop hook comes back as a user turn; it is the harness speaking, not the user.
 const HOOK_FEEDBACK_RE = /^Stop hook feedback:/;
 
+// Bumped when the digest rules change. A stored digest below it was built with older rules.
+export const DIGEST_VERSION = 2;
+export const isOldDigest = (d) => (d?.v ?? 1) < DIGEST_VERSION;
+
+// Old digests hold harness text among their corrections. Drop it whenever digests are read.
+const harnessText = (c) => /^Stop hook/.test(c) || COMPACTION_SUMMARY_RE.test(c);
+
 // Words that mark a repeat or frustration. A ranking aid for the report, never a verdict.
 const FRUSTRATION_RE = /\b(already|again|we have|we already|i said|i told|fuck\w*|shit\w*|damn|wtf|stupid)\b/i;
 
@@ -29,6 +36,7 @@ const BIG_RESULT = 20000;
 
 export function buildDigest(jsonl) {
   const d = {
+    v: DIGEST_VERSION,
     session_id: null,
     title: null,
     cwd: null,
@@ -144,12 +152,21 @@ function trackedDigests(vault) {
   }
 }
 
-export function saveDigest(vault, project, digest) {
+export function saveDigest(vault, project, digest, existing = null) {
   const dir = digestDir(vault, project);
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${digest.session_id ?? Date.now()}.json`);
+  const file = existing ?? path.join(dir, `${digest.session_id ?? Date.now()}.json`);
   fs.writeFileSync(file, JSON.stringify(scrubDeep(digest), null, 1) + "\n");
   return file;
+}
+
+// The stored file of a session's digest, in either digest folder, or null.
+export function digestFile(vault, project, sessionId) {
+  for (const dir of [digestDir(vault, project, false), digestDir(vault, project, true)]) {
+    const f = path.join(dir, `${sessionId}.json`);
+    if (fs.existsSync(f)) return f;
+  }
+  return null;
 }
 
 export function loadDigests(vault, project, since = null) {
@@ -160,7 +177,9 @@ export function loadDigests(vault, project, since = null) {
     for (const f of fs.readdirSync(dir)) {
       if (!f.endsWith(".json") || seen.has(f)) continue;
       seen.add(f);
-      all.push(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
+      const d = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      d.corrections = (d.corrections ?? []).filter((c) => !harnessText(c));
+      all.push(d);
     }
   }
   return all

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { markSession, resolveVault, sessionBrief } from "../src/context.mjs";
+import { refreshDigests } from "../src/refresh.mjs";
 import { pullIfDue, syncSettings } from "../src/sync.mjs";
 import { guard, readInput, target } from "./lib.mjs";
 
@@ -16,6 +17,9 @@ guard(() => {
   }
   if (t) {
     markSession(t.vault, t.project, input.session_id);
+    try {
+      refreshDigests(t.vault, t.project, { budgetMs: 5000, skipSession: input.session_id });
+    } catch {}
     const additionalContext = sessionBrief(t.vault, t.project, { pull });
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } }));
   }

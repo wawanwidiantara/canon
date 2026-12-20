@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { approve, complete, enforce, supersede } from "../src/ops.mjs";
-import { addAnchors, confirmBehavior, findStale, init, mapProject, markStale, linkDoc, newDoc, noteSpec, setTask, staleDiff, verifySpec } from "../src/ops.mjs";
+import { addAnchors, checkSpecs, confirmBehavior, findStale, init, mapProject, markStale, linkDoc, newDoc, noteSpec, setTask, staleDiff, verifySpec } from "../src/ops.mjs";
 import { validate } from "../src/validate.mjs";
 import { findVault, listDocs, loadConfig } from "../src/vault.mjs";
 import { resolveProject, writeSkip } from "../src/context.mjs";
 import { setupDevice, syncVault } from "../src/sync.mjs";
 import { repoFor } from "../src/anchors.mjs";
+import { refreshDigests } from "../src/refresh.mjs";
 import { buildDigest, loadDigests, lastRetro, markRetroDone, retroReport, saveDigest, usageReport } from "../src/digest.mjs";
 import { doctor, formatDoctor } from "../src/doctor.mjs";
 import { apply as cgApply, describe as cgDescribe, inspect as cgInspect, plan as cgPlan } from "../src/codegraph.mjs";
@@ -21,13 +22,14 @@ const USAGE = `canon <command>
   new <type> <project> <slug> [--title T] [--depends id,id] [--stack a,b]
   validate                                 check every doc; exit 1 on findings
   task <spec-id> <B#> <todo|doing|done> [--test path::name] [--reopen]
-  confirm <spec-id> <B#>                   mark a behavior done by hand (no test); the hook asks you first
+  confirm <spec-id> <B#>...                mark behaviors done by hand (no test), all or none; the hook asks you first
   anchor <doc-id> <path...>                record code files a spec, adr or data-model claims about
   link <spec-id> prototype <url-or-path> [--note "text"]   add a prototype link (a URL, or a git-tracked repo path)
   link <spec-id> none "reason"             say a screen spec has no prototype, and why
   note <spec-id> --section <name> "text"   add one bullet to Implementation Decisions or Testing Decisions; refused if it breaks validation
   stale [--mark] [--diff] [--all]          list specs whose code changed (this repo's project; --all for every project); --mark sets needs-review; --diff shows what changed since each was confirmed
-  verify <doc-id>...                        confirm the doc matches code, re-hash anchors
+  verify <doc-id>... [--strict]             confirm the doc matches code, re-hash anchors; --strict fails on a test name missing from its file
+  verify --check [doc-id...]               read-only: validation findings and test links of these docs, or of every active spec here; exit 1 on a problem
   status [project]                         behavior progress per spec
   mutate [--base B] [--run]                mutation tool for this repo scoped to changed files; --run executes, prints survivors only
   digest <transcript.jsonl> [--project P]  summarize a session (saved to the vault if --project given)
@@ -62,7 +64,7 @@ const NO_TOOL =
   "no mutation tool detected. Built in: Pest, Infection, StrykerJS, dart_mutant, cargo-mutants, mutmut, PIT, Stryker.NET, go-mutesting. Any other stack: set projects.<slug>.mutation = {cmd, args} in canon.config.json ({files} expands to changed files).";
 
 // Flags that never take a value, so the word after them stays a positional argument.
-const BOOLEAN_FLAGS = new Set(["all", "ui", "prototypes"]);
+const BOOLEAN_FLAGS = new Set(["all", "ui", "prototypes", "check", "strict"]);
 
 function flags(args) {
   const pos = [];
@@ -128,8 +130,9 @@ async function main(argv) {
       setTask(findVault(), pos[0], pos[1], pos[2], typeof f.test === "string" ? f.test : undefined, { reopen: f.reopen === true });
       return console.log(`${pos[1]} -> ${pos[2]}`);
     case "confirm":
-      confirmBehavior(findVault(), pos[0], pos[1]);
-      return console.log(`${pos[1]} confirmed by hand`);
+      if (pos.length < 2) throw new Error("usage: canon confirm <spec-id> <B#>...");
+      confirmBehavior(findVault(), pos[0], pos.slice(1));
+      return console.log(`${pos.slice(1).join(", ")} confirmed by hand`);
     case "link": {
       const [id, kind, ...rest] = pos;
       if (!id || !kind || !rest.length) throw new Error('usage: canon link <spec-id> prototype <url-or-path> [--note "text"] | canon link <spec-id> none "reason"');
@@ -161,9 +164,17 @@ async function main(argv) {
       return;
     }
     case "verify": {
-      if (!pos.length) throw new Error("verify needs a doc id");
+      if (f.check) {
+        const vault = findVault();
+        const problems = checkSpecs(vault, pos.length ? null : resolveProject(vault, process.cwd()), pos);
+        if (!problems.length) return console.log("verify --check: no problems");
+        console.error(`verify --check: ${problems.length} problem(s)`);
+        for (const p of problems) console.error(` - ${p}`);
+        process.exit(1);
+      }
+      if (!pos.length) throw new Error("verify needs a doc id (or --check for all specs)");
       for (const id of pos) {
-        const r = verifySpec(findVault(), id);
+        const r = verifySpec(findVault(), id, { strict: f.strict === true });
         for (const w of r.warnings) console.log(`warning: ${w}`);
         console.log(`verified ${id}`);
       }
@@ -315,6 +326,7 @@ async function main(argv) {
         markRetroDone(vault, project);
         return console.log(`retro marked done for ${project}`);
       }
+      refreshDigests(vault, project);
       return console.log(retroReport(loadDigests(vault, project, lastRetro(vault, project))));
     }
     case "check": {

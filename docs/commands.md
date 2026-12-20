@@ -32,8 +32,9 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 |---|---|
 | `canon validate` | Checks every doc: frontmatter, ids, links, sections, behaviors, anchors. Exit 1 on findings. |
 | `canon stale [--mark] [--diff] [--all]` | Lists, for the project mapped to the current repo (`--all`: every project; outside a mapped repo: every project), specs, ADRs and data models whose code changed. `--mark` sets `needs-review`. `--diff` shows, for each stale doc, the changed lines of its anchored files since the commit it was last confirmed on, cut to 60 lines per file. |
-| `canon verify <doc-id>` | Confirms a doc matches the code, re-hashes the anchors and records the branch and commit. For a spec it also looks at the test links of its done behaviors: it refuses when a linked test file is gone, and warns when a test name no longer appears in its file. This is a text check; it does not run the tests. |
-| `canon confirm <spec-id> <B#>` | Marks a behavior done by hand, for behaviors with no automated test, and records `(manual: date)`. The hook asks you before it runs, even when `ratify` is `auto`. |
+| `canon verify <doc-id>... [--strict]` | Confirms a doc matches the code, re-hashes the anchors and records the branch and commit. For a spec it also looks at the test links of its done behaviors: it refuses when a linked test file is gone, and warns when a test name no longer appears in its file. This is a text check; it does not run the tests. With `--strict` a missing test name is an error (exit 1) and nothing is written. |
+| `canon verify --check [doc-id...]` | Read-only. Prints the validation findings and the test-link problems of the given docs, or of every active and needs-review spec of this project, and writes nothing. Exit 1 on any problem, so it can be a gate step. |
+| `canon confirm <spec-id> <B#>...` | Marks one or more behaviors of a spec done by hand (all or none), for behaviors with no automated test, and records `(manual: date)`. The hook asks you before it runs, even when `ratify` is `auto`. |
 | `canon status [project]` | Behavior progress per spec. |
 | `canon mutate [--base B] [--run]` | Picks the mutation tool for the repo, scoped to changed files. `--run` runs it and prints survivors only. |
 | `canon claim <phase-id> [--agent A] [--no-worktree]` | Takes an approved phase. Refuses a phase that is not `active`, waits on unfinished dependencies, has no `owns`, or owns paths another live claim owns. Creates the git worktree `<repo>-wt/<phase-id>` on branch `canon/<phase-id>` and records the base commit. Claims are device-local (`.canon/claims.json`). |
@@ -44,7 +45,7 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 | `canon check-owns <phase-id>` | Files changed since the claim that the phase does not own. Exit 1 if any. |
 | `canon qs <command> ...` | Runs Quicksilver through Canon's checks (project setting, API host, input paths). The only way agents may run it in a mapped project. See [integrations](integrations.md). |
 | `canon gate init [--e2e]` | Writes `canon.gate.json` in the repo from lint, type-check and test scripts it already defines. It adds no tool flags of its own. Browser tests are opt-in, since they slow every land and you can often check a screen faster by hand. With `--e2e`, and when the repo uses Playwright, it adds a browser-test command to the full gate: the repo's own `test:e2e` (or `e2e`, `test:playwright`) script, otherwise `npx --no-install playwright test`, and nothing when `test` already runs Playwright. |
-| `canon gate fast` / `canon gate full` | Runs the repo's gate and stops at the first failure. `full` runs `fast` first. Exit 1 on failure. A Stop hook runs `fast` when code changed this session (`projects.<slug>.gate.onStop = false` turns it off). |
+| `canon gate fast` / `canon gate full` | Runs the repo's gate and stops at the first failure. `full` runs `fast` first. Exit 1 on failure. A Stop hook runs `fast` when code changed this session (`projects.<slug>.gate.onStop = false` turns it off). While another herdr terminal is working in the repo or one of its worktrees, the Stop hook skips the stale-spec, changed-code and gate checks and runs them at the next stop with none working (`projects.<slug>.stop.waitForWorkers = false` turns this off). |
 | `canon check [--run] [--fast] [--base B]` | Quality checks on changed files. `--fast` skips slow tools. |
 
 ## Find
@@ -67,6 +68,6 @@ Every command works from anywhere inside a mapped repo or the vault. The vault i
 | Command | What it does |
 |---|---|
 | `canon digest <transcript.jsonl> [--project P]` | Summarizes a session. The session-end hook does this for you. |
-| `canon retro [project] [--done]` | Reports on session digests since the last retro, including which skills and subagents ran. `--done` marks them reviewed. The session brief says a retro is due once three corrections have piled up. |
+| `canon retro [project] [--done]` | Reports on session digests since the last retro, including which skills and subagents ran. `--done` marks them reviewed. The session brief says a retro is due once three corrections have piled up. Before it reports, it rebuilds the digest of any transcript of this project that is new or was saved by older rules; the session start does the same for about 5 seconds. Hook and compaction text never counts as a correction. |
 | `canon usage [project]` | Tokens per week, costliest sessions, most used tools. |
 | `canon sync [--pull-only]` | Commits vault changes, rebases on the remote, pushes. Stops on a conflict and keeps your commit. |

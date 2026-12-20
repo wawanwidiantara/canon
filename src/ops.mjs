@@ -157,14 +157,21 @@ function setTaskLocked(vault, specId, bid, state, test, reopen) {
 }
 
 // A person confirms by hand a behavior that has no automated test. The hook asks before this runs.
-export function confirmBehavior(vault, specId, bid) {
+export function confirmBehavior(vault, specId, bids) {
+  const ids = [].concat(bids);
   return lockVault(vault, `doc-${specId}`, () => {
     const doc = mustDoc(vault, specId);
     if (doc.data.type !== "spec") throw new Error(`${specId} is not a spec`);
-    const b = parseBehaviors(doc.body).items.find((x) => x.id === bid);
-    if (!b) throw new Error(`behavior ${bid} not found in ${specId}`);
-    if (b.test) throw new Error(`${bid} already links a test (${b.test}); a behavior carries a test or a hand confirmation, not both`);
-    write(doc, doc.data, updateBehavior(doc.body, bid, { state: "done", manual: new Date().toISOString().slice(0, 10) }));
+    const items = parseBehaviors(doc.body).items;
+    const problems = [];
+    for (const bid of ids) {
+      const b = items.find((x) => x.id === bid);
+      if (!b) problems.push(`behavior ${bid} not found in ${specId}`);
+      else if (b.test) problems.push(`${bid} already links a test (${b.test}); a behavior carries a test or a hand confirmation, not both`);
+    }
+    if (problems.length) throw new Error(ids.length > 1 ? `nothing confirmed:\n${problems.map((m) => `- ${m}`).join("\n")}` : problems[0]);
+    const today = new Date().toISOString().slice(0, 10);
+    write(doc, doc.data, ids.reduce((body, bid) => updateBehavior(body, bid, { state: "done", manual: today }), doc.body));
   });
 }
 
@@ -278,8 +285,29 @@ export function markStale(vault, project = null) {
 }
 
 // Human confirms the spec still matches the code: re-hash and reactivate.
-export function verifySpec(vault, specId) {
-  return lockVault(vault, `doc-${specId}`, () => verifySpecLocked(vault, specId));
+export function verifySpec(vault, specId, { strict = false } = {}) {
+  return lockVault(vault, `doc-${specId}`, () => verifySpecLocked(vault, specId, strict));
+}
+
+// Read-only look at specs: validation findings and test links, nothing written. With no ids it covers
+// every active and needs-review spec of the project. Returns one line per problem.
+export function checkSpecs(vault, project, ids = []) {
+  const docs = ids.length
+    ? ids.map((id) => mustDoc(vault, id))
+    : listDocs(vault).filter((d) => d.data?.type === "spec" && d.data.project === project && ["active", "needs-review"].includes(d.data.status));
+  const config = loadConfig(vault);
+  const out = [];
+  for (const doc of docs) {
+    for (const f of findingsFor(vault, doc)) out.push(`${doc.data.id}: ${f.slice(f.indexOf(": ") + 2)}`);
+    const repo = repoFor(config, doc.data.project);
+    if (!repo) {
+      out.push(`${doc.data.id}: project '${doc.data.project}' has no repo mapped`);
+      continue;
+    }
+    const links = testLinkProblems(repo, doc.data.id, doc.body);
+    out.push(...links.missing, ...links.warnings);
+  }
+  return out;
 }
 
 // Static look at the test links of the done behaviors: the file must exist, and its text should hold the
@@ -301,7 +329,7 @@ function testLinkProblems(repo, specId, body) {
   return { missing, warnings };
 }
 
-function verifySpecLocked(vault, specId) {
+function verifySpecLocked(vault, specId, strict = false) {
   const doc = mustDoc(vault, specId);
   const findings = findingsFor(vault, doc);
   if (findings.length) throw new Error(`cannot verify ${specId}: it has validation findings.\n${findings.map((f) => `- ${f.slice(f.indexOf(": ") + 2)}`).join("\n")}\nFix them, then run \`canon verify ${specId}\` again.`);
@@ -309,6 +337,7 @@ function verifySpecLocked(vault, specId) {
   if (!repo) throw new Error(`project '${doc.data.project}' has no repo mapped`);
   const links = testLinkProblems(repo, specId, doc.body);
   if (links.missing.length) throw new Error(`cannot verify ${specId}: a linked test is gone.\n${links.missing.map((m) => `- ${m}`).join("\n")}\nRestore the test or point the behavior at the new one with \`canon task ${specId} <B#> done --test path::name\`.`);
+  if (strict && links.warnings.length) throw new Error(`cannot verify ${specId}: a linked test name is not in its file.\n${links.warnings.map((m) => `- ${m}`).join("\n")}\nFix the name or point the behavior at the right test with \`canon task ${specId} <B#> done --test path::name\`.`);
   const anchors = (doc.data.anchors ?? []).map((a) => anchorFor(repo, a.slice(0, a.lastIndexOf("@"))));
   const status = doc.data.status === "needs-review" ? "active" : doc.data.status;
   const at = gitPoint(repo);

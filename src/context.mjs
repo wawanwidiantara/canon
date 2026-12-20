@@ -258,12 +258,42 @@ function skipped(repo, state) {
   return fs.existsSync(f) && fs.readFileSync(f, "utf8") === state;
 }
 
+// True when another herdr terminal is working inside the repo or one of its linked worktrees: its edits
+// are mid-flight, so stale specs, a changed-code notice and the fast gate would describe half-made code.
+// Any trouble running or reading `hc` means no workers, so the stop behaves as without herdr.
+export function workersBusy(repo, { ownTerminal = process.env.HC_TERMINAL_ID } = {}) {
+  try {
+    const out = execFileSync("hc", ["ls", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+    const terminals = JSON.parse(out)?.terminals;
+    if (!Array.isArray(terminals)) return false;
+    const trees = new Set([canonical(repo)]);
+    try {
+      for (const l of execFileSync("git", ["-C", repo, "worktree", "list", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n")) {
+        if (l.startsWith("worktree ")) trees.add(canonical(l.slice(9).trim()));
+      }
+    } catch {}
+    return terminals.some((t) => t?.status === "working" && t.address !== ownTerminal && typeof t.cwd === "string" && [...trees].some((r) => isWithin(r, canonical(t.cwd))));
+  } catch {
+    return false;
+  }
+}
+
 // Why the turn should not end yet, or [] if fine.
 export function stopReasons(vault, project, { since = null, baseCode = null, baseStale = null } = {}) {
   const reasons = [];
   const findings = projectFindings(vault, project);
   if (findings.length) reasons.push(`canon validate found ${findings.length} problem(s):\n${findings.slice(0, 8).map((f) => `- ${f}`).join("\n")}`);
+  // Looked up at most once, and only when a reason that depends on the code is about to be added.
+  let paused = null;
+  const busy = () => {
+    if (paused === null) {
+      const r = repoFor(loadConfig(vault), project);
+      paused = loadConfig(vault).projects?.[project]?.stop?.waitForWorkers !== false && !!r && workersBusy(r);
+    }
+    return paused;
+  };
   const touched = touchedThisSession(vault, project, staleFor(vault, project), baseStale);
+  if (touched.length && busy()) touched.length = 0;
   for (const s of touched) {
     reasons.push(`${s.id} is stale (${describeProblems(s.problems)}). Update the doc to match the code, then run \`canon verify ${s.id}\`.`);
   }
@@ -274,7 +304,7 @@ export function stopReasons(vault, project, { since = null, baseCode = null, bas
   const docsEdited = since != null ? docsTouchedSince(vault, project, since) : null;
   const docsChanged = (docs !== null && docs !== "") || docsEdited === true;
   const known = docs !== null || docsEdited !== null;
-  if (code && code !== baseCode && known && !docsChanged && !skipped(repo, code)) {
+  if (code && code !== baseCode && known && !docsChanged && !skipped(repo, code) && !busy()) {
     reasons.push(
       `Code changed in ${repo} but no doc changed under projects/${project}. Update or create the spec (\`canon new spec ${project} <slug>\`, \`canon task\`, \`canon anchor\`). If these changes need no doc, run \`canon skip-docs\` in the repo.`,
     );
@@ -287,7 +317,7 @@ export function stopReasons(vault, project, { since = null, baseCode = null, bas
     if (failed.length) reasons.push(`Quality checks failed on the changed files. Fix them:\n${formatResults(failed)}`);
   }
   // The repo's own gate (canon.gate.json): its fast commands must pass before the turn ends.
-  if (repo && code && code !== baseCode && gateKey(repo, code) !== lastGateKey(repo) && loadConfig(vault).projects?.[project]?.gate?.onStop !== false) {
+  if (repo && code && code !== baseCode && gateKey(repo, code) !== lastGateKey(repo) && loadConfig(vault).projects?.[project]?.gate?.onStop !== false && !busy()) {
     try {
       const gate = loadGate(repo);
       if (gate?.fast.length) {
